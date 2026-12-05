@@ -138,16 +138,24 @@ fun GameViewModel.unlockConstellationNode(championId: String, nodeId: String) {
 }
 
 fun GameViewModel.equipRelic(championId: String, slotIndex: Int, relicId: String?) {
-    val loadout = _uiState.value.championLoadouts[championId] ?: return
+    val state = _uiState.value
+    val loadout = state.championLoadouts[championId] ?: return
     if (slotIndex !in 0..2 || slotIndex >= loadout.unlockedRelicSlots) return
 
-    val updated = loadout.equippedRelics.toMutableList()
-    if (relicId != null) {
-        for (i in updated.indices) {
-            if (updated[i] == relicId) updated[i] = null
-        }
+    val maxCopies = if (relicId == null) {
+        1
+    } else {
+        val relic = com.example.model.CardCatalog.findRelicOrNull(relicId) ?: return
+        val ownedCount = state.legendProfile.ownedRelicIds.count { it == relicId }
+        maxOf(ownedCount, if (relic.rarity == com.example.model.Rarity.RARE) 3 else 1)
     }
-    updated[slotIndex] = relicId
+    val updated = com.example.model.RelicLoadoutLogic.equipInDraft(
+        draftSlots = loadout.equippedRelics,
+        slotIndex = slotIndex,
+        relicId = relicId,
+        unlockedSlots = loadout.unlockedRelicSlots,
+        maxCopies = maxCopies
+    )
 
     viewModelScope.launch {
         persistenceMutex.withLock {
@@ -157,15 +165,28 @@ fun GameViewModel.equipRelic(championId: String, slotIndex: Int, relicId: String
 }
 
 fun GameViewModel.saveEquippedRelics(championId: String, equippedRelics: List<String?>) {
-    val loadout = _uiState.value.championLoadouts[championId] ?: return
-    val seen = mutableSetOf<String>()
+    val state = _uiState.value
+    val loadout = state.championLoadouts[championId] ?: return
+    val ownedCounts = state.legendProfile.ownedRelicIds.groupingBy { it }.eachCount()
+    val usedCounts = mutableMapOf<String, Int>()
     val normalized = List(3) { idx ->
         if (idx >= loadout.unlockedRelicSlots) {
             null
         } else {
             val candidate = equippedRelics.getOrNull(idx)
-            if (candidate != null && CardCatalog.findRelicOrNull(candidate) != null && seen.add(candidate)) {
-                candidate
+            val relic = candidate?.let { CardCatalog.findRelicOrNull(it) }
+            if (candidate != null && relic != null) {
+                val maxAllowed = maxOf(
+                    ownedCounts[candidate] ?: 0,
+                    if (relic.rarity == com.example.model.Rarity.RARE) 3 else 1
+                )
+                val used = usedCounts[candidate] ?: 0
+                if (used < maxAllowed) {
+                    usedCounts[candidate] = used + 1
+                    candidate
+                } else {
+                    null
+                }
             } else {
                 null
             }
@@ -208,7 +229,7 @@ fun GameViewModel.cosmicForgeSlot(championId: String) {
 
 fun GameViewModel.grantUnlimitedTestResources() {
     val state = _uiState.value
-    val allRelicIds = CardCatalog.relics.map { it.id }
+    val allRelicIds = com.example.model.RelicLoadoutLogic.defaultOwnedRelicIds()
     val updatedMeta = state.legendProfile.copy(
         legendLevel = maxOf(30, state.legendProfile.legendLevel),
         wildFragments = 999_999,

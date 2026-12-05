@@ -114,4 +114,13 @@ class RelicLoadoutLogicUnitTest {
         assertTrue(RelicLoadoutLogic.requiredLevelForSlot(2) == 8)
         assertNull(RelicLoadoutLogic.normalizeDraftSlots(listOf("R0017", "R0013", "R0159"), 2)[2])
     }
+
+    @Test
+    fun `equipInDraft allows equipping up to 3 copies across all 3 slots when ownedCount is 3`() {
+        var slots: List<String?> = listOf(null, null, null)
+        slots = RelicLoadoutLogic.equipInDraft(slots, slotIndex = 0, relicId = "R0017", unlockedSlots = 3, maxCopies = 3)
+        slots = RelicLoadoutLogic.equipInDraft(slots, slotIndex = 1, relicId = "R0017", unlockedSlots = 3, maxCopies = 3)
+        slots = RelicLoadoutLogic.equipInDraft(slots, slotIndex = 2, relicId = "R0017", unlockedSlots = 3, maxCopies = 3)
+        assertEquals(listOf("R0017", "R0017", "R0017"), slots)
+    }
 }

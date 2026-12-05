@@ -223,7 +223,7 @@ data class LegendProfile(
     val starCrystals: Int = 10,
     val novaCrystals: Int = 1,
     val gemstones: Int = 25,
-    val ownedRelicIds: List<String> = listOf("R0040", "R0017", "R0020", "R0001"),
+    val ownedRelicIds: List<String> = RelicLoadoutLogic.defaultOwnedRelicIds(),
     val completedAdventureIds: List<String> = emptyList(),
     val totalRunsWon: Int = 0
 ) {

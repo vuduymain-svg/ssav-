@@ -21,17 +21,29 @@ object RelicLoadoutLogic {
         }
     }
 
+    fun defaultOwnedRelicIds(relics: List<RelicTemplate> = CardCatalog.relics): List<String> =
+        relics.flatMap { relic ->
+            if (relic.rarity == Rarity.RARE) List(3) { relic.id } else listOf(relic.id)
+        }
+
     fun equipInDraft(
         draftSlots: List<String?>,
         slotIndex: Int,
         relicId: String?,
-        unlockedSlots: Int
+        unlockedSlots: Int,
+        maxCopies: Int = 1
     ): List<String?> {
         if (slotIndex !in 0..2 || slotIndex >= unlockedSlots) return draftSlots
         val updated = MutableList(3) { idx -> draftSlots.getOrNull(idx) }
         if (relicId != null) {
-            for (i in updated.indices) {
-                if (updated[i] == relicId) updated[i] = null
+            val allowedCopies = maxOf(0, maxCopies)
+            if (allowedCopies == 0) return draftSlots
+            val otherIndices = updated.indices.filter { it != slotIndex && updated[it] == relicId }
+            val excessCount = (otherIndices.size + 1) - allowedCopies
+            if (excessCount > 0) {
+                for (i in 0 until excessCount) {
+                    updated[otherIndices[i]] = null
+                }
             }
         }
         updated[slotIndex] = relicId

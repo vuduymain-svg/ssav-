@@ -282,8 +282,8 @@ fun RelicLoadoutOverlay(
                         ownedCounts = ownedCounts,
                         draftSlots = draftSlots,
                         onRelicClick = { relic ->
-                            val isOwned = (ownedCounts[relic.id] ?: 0) > 0
-                            if (!isOwned) {
+                            val ownedCount = ownedCounts[relic.id] ?: 0
+                            if (ownedCount <= 0) {
                                 statusBanner = "Bạn chưa sở hữu Cổ Vật ${relic.name}"
                             } else if (loadout.unlockedRelicSlots <= 0) {
                                 statusBanner = "Chưa có ô Cổ Vật nào được mở khóa"
@@ -294,14 +294,16 @@ fun RelicLoadoutOverlay(
                                         draftSlots = draftSlots,
                                         slotIndex = targetSlot,
                                         relicId = null,
-                                        unlockedSlots = loadout.unlockedRelicSlots
+                                        unlockedSlots = loadout.unlockedRelicSlots,
+                                        maxCopies = ownedCount
                                     )
                                 } else {
                                     val updated = RelicLoadoutLogic.equipInDraft(
                                         draftSlots = draftSlots,
                                         slotIndex = targetSlot,
                                         relicId = relic.id,
-                                        unlockedSlots = loadout.unlockedRelicSlots
+                                        unlockedSlots = loadout.unlockedRelicSlots,
+                                        maxCopies = ownedCount
                                     )
                                     draftSlots = updated
                                     selectedSlot = RelicLoadoutLogic.nextAutoSlotAfterEquip(
@@ -366,8 +368,8 @@ fun RelicLoadoutOverlay(
                         ownedCounts = ownedCounts,
                         draftSlots = draftSlots,
                         onRelicClick = { relic ->
-                            val isOwned = (ownedCounts[relic.id] ?: 0) > 0
-                            if (!isOwned) {
+                            val ownedCount = ownedCounts[relic.id] ?: 0
+                            if (ownedCount <= 0) {
                                 statusBanner = "Bạn chưa sở hữu Cổ Vật ${relic.name}"
                             } else if (loadout.unlockedRelicSlots > 0) {
                                 val targetSlot = selectedSlot.coerceIn(0, loadout.unlockedRelicSlots - 1)
@@ -376,14 +378,16 @@ fun RelicLoadoutOverlay(
                                         draftSlots = draftSlots,
                                         slotIndex = targetSlot,
                                         relicId = null,
-                                        unlockedSlots = loadout.unlockedRelicSlots
+                                        unlockedSlots = loadout.unlockedRelicSlots,
+                                        maxCopies = ownedCount
                                     )
                                 } else {
                                     val updated = RelicLoadoutLogic.equipInDraft(
                                         draftSlots = draftSlots,
                                         slotIndex = targetSlot,
                                         relicId = relic.id,
-                                        unlockedSlots = loadout.unlockedRelicSlots
+                                        unlockedSlots = loadout.unlockedRelicSlots,
+                                        maxCopies = ownedCount
                                     )
                                     draftSlots = updated
                                     selectedSlot = RelicLoadoutLogic.nextAutoSlotAfterEquip(
@@ -1220,11 +1224,11 @@ private fun RelicRightCatalogPane(
             ) {
                 items(relics, key = { it.id }) { relic ->
                     val count = ownedCounts[relic.id] ?: 0
-                    val equippedSlotIndex = draftSlots.indexOfFirst { it == relic.id }
+                    val equippedSlotIndices = draftSlots.indices.filter { draftSlots[it] == relic.id }
                     RelicCatalogListRow(
                         relic = relic,
                         count = count,
-                        equippedSlotIndex = equippedSlotIndex,
+                        equippedSlotIndices = equippedSlotIndices,
                         onClick = { onRelicClick(relic) }
                     )
                 }
@@ -1246,10 +1250,10 @@ private fun RelicRightCatalogPane(
 private fun RelicCatalogListRow(
     relic: RelicTemplate,
     count: Int,
-    equippedSlotIndex: Int,
+    equippedSlotIndices: List<Int>,
     onClick: () -> Unit
 ) {
-    val isEquipped = equippedSlotIndex >= 0
+    val isEquipped = equippedSlotIndices.isNotEmpty()
     val isOwned = count > 0
 
     Column(
@@ -1319,13 +1323,14 @@ private fun RelicCatalogListRow(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     if (isEquipped) {
+                        val slotBadgeText = "Ô ${equippedSlotIndices.joinToString(", ") { "${it + 1}" }}"
                         Surface(
                             shape = RoundedCornerShape(3.dp),
                             color = Color(0x33D4AF37),
                             border = BorderStroke(0.8.dp, AccentGold)
                         ) {
                             Text(
-                                text = "Ô ${equippedSlotIndex + 1}",
+                                text = slotBadgeText,
                                 fontFamily = PlusJakartaSansFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.5.sp,

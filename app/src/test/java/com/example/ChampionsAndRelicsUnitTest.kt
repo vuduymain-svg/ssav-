@@ -28,6 +28,7 @@ import com.example.model.SpellSpeed
 import com.example.model.TargetSide
 import com.example.model.TargetType
 import com.example.model.UnitOnBoard
+import com.example.viewmodel.saveEquippedRelics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -118,11 +119,39 @@ class ChampionsAndRelicsUnitTest {
         val meta = repo.legendProfile.first()
         assertFalse(meta.ownedRelicIds.any { it.startsWith("relic_") })
         assertFalse(meta.ownedRelicIds.contains("R0013"))
-        assertEquals(16, meta.ownedRelicIds.size)
+        assertEquals(42, meta.ownedRelicIds.size) // 13 Rare * 3 + 3 Epic * 1
+        CardCatalog.relics.forEach { relic ->
+            val expectedCount = if (relic.rarity == Rarity.RARE) 3 else 1
+            assertEquals(expectedCount, meta.ownedRelicIds.count { it == relic.id })
+        }
         assertTrue(meta.ownedRelicIds.contains("R0190"))
 
         val aniviaLoadout = repo.championLoadouts.first().getValue("champ_anivia")
         assertEquals(listOf("R0017", "R0020", "R0052"), aniviaLoadout.equippedRelics)
+    }
+
+    @Test
+    fun `rare relics have quantity 3 and can be saved across all 3 slots while epic relics stay unique`() = runTest {
+        val dao = FakeGameDao()
+        val repo = GameRepository(dao, testDispatcher)
+        repo.ensureSeeded()
+        val vm = com.example.viewmodel.GameViewModel(repo)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.saveEquippedRelics("champ_anivia", listOf("R0017", "R0017", "R0017"))
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            listOf("R0017", "R0017", "R0017"),
+            vm.uiState.value.championLoadouts.getValue("champ_anivia").equippedRelics
+        )
+
+        // Epic relics stay capped at 1 copy
+        vm.saveEquippedRelics("champ_anivia", listOf("R0159", "R0159", "R0017"))
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            listOf("R0159", null, "R0017"),
+            vm.uiState.value.championLoadouts.getValue("champ_anivia").equippedRelics
+        )
     }
 
     @Test

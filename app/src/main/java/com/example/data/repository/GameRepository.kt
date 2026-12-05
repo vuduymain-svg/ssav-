@@ -46,8 +46,8 @@ class GameRepository(
         }
 
     suspend fun ensureSeeded() = withContext(ioDispatcher) {
-        val allRelicIds = CardCatalog.relics.map { it.id }
-        val validRelicSet = allRelicIds.toSet()
+        val validRelicSet = CardCatalog.relics.map { it.id }.toSet()
+        val seededRelicIds = com.example.model.RelicLoadoutLogic.defaultOwnedRelicIds()
         val existingMeta = dao.getPlayerMeta()
         if (existingMeta == null) {
             dao.upsertPlayerMeta(
@@ -59,13 +59,21 @@ class GameRepository(
                         starCrystals = 999_999,
                         novaCrystals = 999_999,
                         gemstones = 999_999,
-                        ownedRelicIds = allRelicIds
+                        ownedRelicIds = seededRelicIds
                     )
                 )
             )
         } else {
             val domainMeta = existingMeta.toDomain()
-            val cleanedOwned = (domainMeta.ownedRelicIds.filter { it in validRelicSet } + allRelicIds).distinct()
+            val currentCounts = domainMeta.ownedRelicIds
+                .filter { it in validRelicSet }
+                .groupingBy { it }
+                .eachCount()
+            val cleanedOwned = CardCatalog.relics.flatMap { relic ->
+                val minRequired = if (relic.rarity == com.example.model.Rarity.RARE) 3 else 1
+                val desiredCount = maxOf(minRequired, currentCounts[relic.id] ?: 0)
+                List(desiredCount) { relic.id }
+            }
             if (cleanedOwned != domainMeta.ownedRelicIds) {
                 dao.upsertPlayerMeta(PlayerMetaEntity.fromDomain(domainMeta.copy(ownedRelicIds = cleanedOwned)))
             }

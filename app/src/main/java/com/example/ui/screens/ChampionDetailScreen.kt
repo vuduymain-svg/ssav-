@@ -161,7 +161,7 @@ fun ChampionDetailScreen(
     onMaxChampionForTesting: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    ownedRelicIds: List<String> = CardCatalog.relics.map { it.id },
+    ownedRelicIds: List<String> = com.example.model.RelicLoadoutLogic.defaultOwnedRelicIds(),
     onSaveRelics: ((String, List<String?>) -> Unit)? = null
 ) {
     BackHandler(onBack = onBack)
