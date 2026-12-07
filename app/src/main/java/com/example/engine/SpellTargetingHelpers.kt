@@ -128,6 +128,11 @@ internal fun canPlayCard(
     ) {
         return false
     }
+    if (card.effectType == CardEffectType.FALLING_COMET_OBLITERATE &&
+        board.isEmpty() && oppBoard.isEmpty()
+    ) {
+        return false
+    }
 
     val enemyEquipUsed = !isPlayer && type == CardType.EQUIPMENT && card.id in state.enemyUsedEquipmentIdsThisRound
     val hasEquipmentHost = board.any { it.template.type != CardType.LANDMARK }
@@ -172,7 +177,7 @@ internal fun getValidSpellTargetIds(state: CombatState, card: CardTemplate): Pai
     val spec = card.targeting
     if (!spec.requiresManualTarget) return emptySet<String>() to emptySet()
     val enemyIds = state.enemyBoard
-        .filter { it.template.type != CardType.LANDMARK }
+        .filter { card.effectType == CardEffectType.FALLING_COMET_OBLITERATE || it.template.type != CardType.LANDMARK }
         .map { it.instanceId }
         .toSet()
     val allowFreeAttack = card.effectType == CardEffectType.FREE_ATTACK
@@ -182,6 +187,7 @@ internal fun getValidSpellTargetIds(state: CombatState, card: CardTemplate): Pai
                 CardEffectType.NO_MAU_TRA_MAU -> it.template.type == CardType.UNIT
                 CardEffectType.DEATH_MARK_TRANSFER ->
                     it.template.type != CardType.LANDMARK && it.keywords.contains(Keyword.EPHEMERAL)
+                CardEffectType.FALLING_COMET_OBLITERATE -> true
                 else -> it.template.type != CardType.LANDMARK
             }
             isEligibleType &&

@@ -725,7 +725,9 @@ private val FULL_FRAME_CARD_IDS = setOf(
     "card_linh_canh_greenglade",
     "card_dau_hieu_xuan_sang",
     "card_hau_dai_vien",
-    "skill_hau_dai_vien"
+    "skill_hau_dai_vien",
+    "card_warning_shot",
+    "card_falling_comet"
 )
 
 fun isFullFrameCardArt(cardId: String): Boolean = cardId in FULL_FRAME_CARD_IDS
@@ -874,6 +876,9 @@ fun cardPortraitRes(cardId: String): Int? = when (cardId) {
     "card_linh_canh_greenglade" -> R.drawable.img_zed_linh_canh_greenglade
     "card_dau_hieu_xuan_sang" -> R.drawable.img_zed_dau_hieu_xuan_sang
     "card_hau_dai_vien", "skill_hau_dai_vien" -> R.drawable.img_zed_hau_dai_vien
+    "card_warning_shot" -> R.drawable.img_warning_shot
+    "card_falling_comet" -> R.drawable.img_falling_comet
+    "skill_cannon_barrage" -> R.drawable.img_cannon_barrage
     else -> null
 }
 

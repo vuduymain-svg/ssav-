@@ -265,6 +265,7 @@ object CombatSimulator {
                 CardEffectType.FINAL_SPARK_DAMAGE,
                 CardEffectType.DEAL_DAMAGE_UNIT_AND_NEXUS,
                 CardEffectType.DRAIN,
+                CardEffectType.CANNON_BARRAGE_SKILL,
                 CardEffectType.ENTOMB_UNIT -> entry.targetUnitId
                     ?.split("|")
                     ?.any { it.trim() == unit.instanceId } == true
@@ -337,6 +338,7 @@ object CombatSimulator {
                 CardEffectType.FINAL_SPARK_DAMAGE,
                 CardEffectType.DEAL_DAMAGE_UNIT_AND_NEXUS,
                 CardEffectType.DRAIN,
+                CardEffectType.CANNON_BARRAGE_SKILL,
                 CardEffectType.SACRIFICE_DAMAGE,
                 CardEffectType.VLADIMIR_CRIMSON_PACT,
                 CardEffectType.VLADIMIR_ATTACK_SKILL,
@@ -663,6 +665,25 @@ object CombatSimulator {
                 if (rightCount > 0) {
                     total += rightCount * CombatEngine.calculateFinalDamage(
                         maxOf(1, entry.card.effectValue),
+                        entry.card,
+                        state,
+                        entry.sourceIsPlayer,
+                        entry.damageBonus
+                    )
+                }
+                continue
+            }
+            if (entry.card.effectType == CardEffectType.CANNON_BARRAGE_SKILL) {
+                val targetId = entry.targetUnitId?.trim()
+                val oppBoard = if (entry.sourceIsPlayer) state.enemyBoard else state.playerBoard
+                val targetStillAlive = targetId != null &&
+                    targetId != "ENEMY_NEXUS" &&
+                    targetId != "PLAYER_NEXUS" &&
+                    targetId != "NEXUS" &&
+                    oppBoard.any { it.instanceId == targetId && it.template.type != CardType.LANDMARK }
+                if (!targetStillAlive) {
+                    total += CombatEngine.calculateFinalDamage(
+                        1,
                         entry.card,
                         state,
                         entry.sourceIsPlayer,

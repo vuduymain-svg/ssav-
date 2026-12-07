@@ -90,7 +90,8 @@ data class SpellSkillVfxEvent(
     val allyDrainOriginNorms: List<Offset> = emptyList(),
     val allyTargetNames: List<String> = emptyList(),
     val allyDrainAmount: Int = 0,
-    val receiverNexusNorm: Offset? = null
+    val receiverNexusNorm: Offset? = null,
+    val repeatCount: Int = 1
 )
 
 private enum class SpellVisualStyle {
@@ -135,7 +136,8 @@ private fun visualStyleFor(card: CardTemplate): SpellVisualStyle = when {
         card.effectType == CardEffectType.THUONG_VU_HUYET_SAC ||
         card.effectType == CardEffectType.HO_MAU ||
         card.effectType == CardEffectType.THUY_TRIEU_MAU ||
-        card.effectType == CardEffectType.VLADIMIR_CHAMPION_SPELL -> SpellVisualStyle.ARCANE_PROJECTILE
+        card.effectType == CardEffectType.VLADIMIR_CHAMPION_SPELL ||
+        card.effectType == CardEffectType.CANNON_BARRAGE_SKILL -> SpellVisualStyle.ARCANE_PROJECTILE
 
     card.effectType == CardEffectType.STUN_TARGET ||
         card.effectType == CardEffectType.RECALL_OR_STUN ||
@@ -166,7 +168,7 @@ private fun accentColorFor(card: CardTemplate, style: SpellVisualStyle, sourceIs
     SpellVisualStyle.CRIMSON_SIPHON -> CrimsonNexus
     SpellVisualStyle.ARCANE_PROJECTILE -> when {
         card.id == "card_final_spark" -> HextechGoldBright
-        card.id == "card_super_mega_rocket" || card.id == "card_flame_eyed_caprine" -> LegendaryAmber
+        card.id == "card_super_mega_rocket" || card.id == "card_flame_eyed_caprine" || card.id == "skill_cannon_barrage" -> LegendaryAmber
         card.effectType == CardEffectType.VLADIMIR_CRIMSON_PACT ||
             card.effectType == CardEffectType.NO_MAU_TRA_MAU ||
             card.effectType == CardEffectType.KE_DU_CUOC_VUI ||
@@ -199,11 +201,11 @@ fun SpellSkillEffectOverlay(
             .fillMaxSize()
             .testTag("spell_skill_vfx_overlay")
     ) {
-        events.forEachIndexed { index, event ->
+        events.takeLast(2).forEachIndexed { index, event ->
             key(event.id) {
                 SpellSkillVfxLayer(
                     event = event,
-                    topBannerOffset = topBannerOffset + (index * 46).dp,
+                    topBannerOffset = topBannerOffset + (index * 36).dp,
                     onFinished = onFinished
                 )
             }
@@ -212,8 +214,8 @@ fun SpellSkillEffectOverlay(
 }
 
 private fun computeFadeAlpha(p: Float): Float = when {
-    p < 0.14f -> (0.15f + (p / 0.14f) * 0.85f).coerceIn(0f, 1f)
-    p > 0.72f -> ((1f - p) / 0.28f).coerceIn(0f, 1f)
+    p < 0.12f -> (0.20f + (p / 0.12f) * 0.80f).coerceIn(0f, 1f)
+    p > 0.74f -> ((1f - p) / 0.26f).coerceIn(0f, 1f)
     else -> 1f
 }
 
@@ -224,10 +226,15 @@ private fun SpellSkillVfxLayer(
     onFinished: (String) -> Unit
 ) {
     val progress = remember(event.id) { Animatable(0f) }
-    val bannerScale = remember(event.id) { Animatable(0.76f) }
+    val bannerScale = remember(event.id) { Animatable(0.82f) }
 
     val style = remember(event.card.id, event.card.effectType) { visualStyleFor(event.card) }
-    val durationMs = if (style == SpellVisualStyle.CRIMSON_SIPHON) 1350 else 900
+    val shotCount = event.repeatCount.coerceIn(1, 6)
+    val durationMs = when {
+        style == SpellVisualStyle.CRIMSON_SIPHON -> 1350
+        shotCount > 1 -> 880 + (shotCount - 1) * 140
+        else -> 860
+    }
 
     LaunchedEffect(event.id) {
         progress.animateTo(
@@ -240,8 +247,8 @@ private fun SpellSkillVfxLayer(
         bannerScale.animateTo(
             targetValue = 1f,
             animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMedium
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
             )
         )
     }
@@ -253,6 +260,7 @@ private fun SpellSkillVfxLayer(
         event.card.id == "card_wings_of_cryophoenix" || event.card.id == "card_crystal_stormbird"
     }
     val isClash = event.card.effectType == CardEffectType.SINGLE_COMBAT_STRIKE
+    val isCannonBarrage = event.card.effectType == CardEffectType.CANNON_BARRAGE_SKILL
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -262,18 +270,18 @@ private fun SpellSkillVfxLayer(
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithCache {
-                    val diamondPath = Path()
+                    val reusablePath = Path()
                     val w = size.width
                     val h = size.height
                     val defaultTarget = if (event.sourceIsPlayer) {
-                        Offset(w * 0.52f, h * 0.28f)
+                        Offset(w * 0.52f, h * 0.24f)
                     } else {
-                        Offset(w * 0.52f, h * 0.72f)
+                        Offset(w * 0.52f, h * 0.76f)
                     }
-                    val minX = w * 0.12f
-                    val maxX = w * 0.88f
-                    val minY = h * 0.12f
-                    val maxY = h * 0.88f
+                    val minX = w * 0.10f
+                    val maxX = w * 0.90f
+                    val minY = h * 0.10f
+                    val maxY = h * 0.90f
                     val targetPt = event.targetCenterNorm?.let { norm ->
                         Offset(
                             x = (norm.x * w).coerceIn(minX, maxX),
@@ -291,15 +299,20 @@ private fun SpellSkillVfxLayer(
                             )
                         }
                     }
-                    val originPt = if (event.card.spellSpeed == SpellSpeed.FAST ||
+                    val originPt = event.casterCenterNorm?.let { norm ->
+                        Offset(
+                            x = (norm.x * w).coerceIn(w * 0.12f, w * 0.88f),
+                            y = (norm.y * h).coerceIn(h * 0.16f, h * 0.84f)
+                        )
+                    } ?: if (event.card.spellSpeed == SpellSpeed.FAST ||
                         event.card.spellSpeed == SpellSpeed.SLOW ||
                         event.isSkill
                     ) {
-                        Offset(w * 0.18f, h * 0.50f)
+                        Offset(w * 0.50f, h * 0.49f)
                     } else {
                         Offset(
                             x = w * 0.50f,
-                            y = if (event.sourceIsPlayer) h * 0.86f else h * 0.14f
+                            y = if (event.sourceIsPlayer) h * 0.84f else h * 0.16f
                         )
                     }
 
@@ -315,7 +328,7 @@ private fun SpellSkillVfxLayer(
                                 accent = accent,
                                 targetEnemyHalf = event.sourceIsPlayer,
                                 fullBoard = isFullBoardBlizzard,
-                                reusablePath = diamondPath
+                                reusablePath = reusablePath
                             )
                             SpellVisualStyle.FROST_TARGET -> {
                                 for (idx in allTargets.indices) {
@@ -324,19 +337,51 @@ private fun SpellSkillVfxLayer(
                                         alpha = fadeAlpha,
                                         target = allTargets[idx],
                                         accent = accent,
-                                        reusablePath = diamondPath
+                                        reusablePath = reusablePath
                                     )
                                 }
                             }
                             SpellVisualStyle.ARCANE_PROJECTILE -> {
-                                for (idx in allTargets.indices) {
-                                    drawArcaneProjectileVfx(
-                                        p = p,
-                                        alpha = fadeAlpha,
-                                        origin = originPt,
-                                        target = allTargets[idx],
-                                        accent = accent
-                                    )
+                                if (shotCount > 1 && allTargets.size == 1) {
+                                    val baseTarget = allTargets[0]
+                                    val staggerWindow = 0.42f / (shotCount - 1).coerceAtLeast(1)
+                                    val burstSpan = 0.58f
+                                    val fanPx = 22.dp.toPx()
+                                    for (s in 0 until shotCount) {
+                                        val startP = s * staggerWindow
+                                        val localP = ((p - startP) / burstSpan).coerceIn(0f, 1f)
+                                        if (localP > 0f && localP < 1f) {
+                                            val localAlpha = computeFadeAlpha(localP)
+                                            val spreadRatio = (s - (shotCount - 1) / 2f) / ((shotCount - 1).coerceAtLeast(1) / 2f)
+                                            val shotOrigin = originPt + Offset(spreadRatio * 14.dp.toPx(), 0f)
+                                            val shotTarget = baseTarget + Offset(spreadRatio * fanPx * 0.45f, 0f)
+                                            drawArcaneProjectileVfx(
+                                                p = localP,
+                                                alpha = localAlpha,
+                                                origin = shotOrigin,
+                                                target = shotTarget,
+                                                accent = accent,
+                                                reusablePath = reusablePath,
+                                                curveBias = spreadRatio,
+                                                isCannonBarrage = isCannonBarrage
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    for (idx in allTargets.indices) {
+                                        val tgt = allTargets[idx]
+                                        val bias = if (allTargets.size <= 1) 0f else (idx - (allTargets.size - 1) / 2f) * 0.4f
+                                        drawArcaneProjectileVfx(
+                                            p = p,
+                                            alpha = fadeAlpha,
+                                            origin = originPt,
+                                            target = tgt,
+                                            accent = accent,
+                                            reusablePath = reusablePath,
+                                            curveBias = bias,
+                                            isCannonBarrage = isCannonBarrage
+                                        )
+                                    }
                                 }
                             }
                             SpellVisualStyle.CRIMSON_SIPHON -> {
@@ -384,7 +429,8 @@ private fun SpellSkillVfxLayer(
                                     allies = allyPts,
                                     enemyNexus = enemyNexusPt,
                                     receiverNexus = receiverPt,
-                                    accent = accent
+                                    accent = accent,
+                                    reusablePath = reusablePath
                                 )
                             }
                             SpellVisualStyle.TEMPEST_LIGHTNING -> {
@@ -404,7 +450,8 @@ private fun SpellSkillVfxLayer(
                                         alpha = fadeAlpha,
                                         target = allTargets[idx],
                                         accent = accent,
-                                        isClash = isClash
+                                        isClash = isClash,
+                                        reusablePath = reusablePath
                                     )
                                 }
                             }
@@ -568,19 +615,19 @@ private fun SpellSkillVfxLayer(
                     scaleY = bannerScale.value
                     alpha = computeFadeAlpha(progress.value)
                 }
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xEB0B1526))
-                .border(1.8.dp, ownerBorder, RoundedCornerShape(24.dp))
-                .padding(horizontal = 10.dp, vertical = 5.dp),
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xE00A1424))
+                .border(1.4.dp, ownerBorder.copy(alpha = 0.9f), RoundedCornerShape(20.dp))
+                .padding(horizontal = 9.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(24.dp)
                     .clip(CircleShape)
                     .background(Color(0xFF172742))
-                    .border(1.3.dp, HextechGoldBright, CircleShape),
+                    .border(1.2.dp, HextechGoldBright, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 if (portraitRes != null) {
@@ -591,7 +638,7 @@ private fun SpellSkillVfxLayer(
                         contentScale = if (isFullFrame) ContentScale.Fit else ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(if (isFullFrame) Modifier.padding(2.dp) else Modifier)
+                            .then(if (isFullFrame) Modifier.padding(1.5.dp) else Modifier)
                     )
                 } else {
                     val iconVector = when (style) {
@@ -605,18 +652,40 @@ private fun SpellSkillVfxLayer(
                         imageVector = iconVector,
                         contentDescription = null,
                         tint = accent,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = event.card.name,
-                    style = fantasyHeadingStyle(12.5.sp, ParchmentWhite),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(0.5.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = event.card.name,
+                        style = fantasyHeadingStyle(11.5.sp, ParchmentWhite),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 190.dp)
+                    )
+                    if (event.repeatCount > 1) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = accent.copy(alpha = 0.24f),
+                            border = BorderStroke(0.9.dp, accent)
+                        ) {
+                            Text(
+                                text = "×${event.repeatCount}",
+                                fontFamily = PlusJakartaSansFamily,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = HextechGoldBright,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 0.5.dp)
+                            )
+                        }
+                    }
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -624,7 +693,7 @@ private fun SpellSkillVfxLayer(
                     Text(
                         text = badgeText,
                         fontFamily = InterFontFamily,
-                        fontSize = 9.sp,
+                        fontSize = 8.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = accent
                     )
@@ -632,7 +701,7 @@ private fun SpellSkillVfxLayer(
                         Text(
                             text = "• NGUYÊN TỐ",
                             fontFamily = InterFontFamily,
-                            fontSize = 9.sp,
+                            fontSize = 8.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = HextechGoldBright
                         )
@@ -642,12 +711,12 @@ private fun SpellSkillVfxLayer(
                     Text(
                         text = "Hút ${event.allyDrainAmount} máu: ${event.allyTargetNames.joinToString(", ")}",
                         fontFamily = InterFontFamily,
-                        fontSize = 9.5.sp,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFFFCA5A5),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 260.dp)
+                        modifier = Modifier.widthIn(max = 240.dp)
                     )
                 }
             }
@@ -665,18 +734,18 @@ private fun DrawScope.drawBlizzardAoeVfx(
 ) {
     val zoneCenterY = when {
         fullBoard -> size.height * 0.50f
-        targetEnemyHalf -> size.height * 0.29f
-        else -> size.height * 0.71f
+        targetEnemyHalf -> size.height * 0.27f
+        else -> size.height * 0.73f
     }
     val zoneCenter = Offset(size.width * 0.50f, zoneCenterY)
-    val sweepRadius = size.maxDimension * (0.20f + 0.56f * p)
+    val sweepRadius = size.maxDimension * (0.16f + 0.48f * p)
 
-    // Frosty icy aura wash over target arena
+    // Soft translucent frost mist over target arena (keeps card stats legible)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.28f * alpha),
-                accent.copy(alpha = 0.34f * alpha),
+                Color.White.copy(alpha = 0.16f * alpha),
+                accent.copy(alpha = 0.20f * alpha),
                 Color.Transparent
             ),
             center = zoneCenter,
@@ -686,59 +755,63 @@ private fun DrawScope.drawBlizzardAoeVfx(
         center = zoneCenter
     )
 
-    // Sweeping blizzard wind arcs across the lane
+    // Sweeping curved blizzard wind ribbons across the lane
     for (i in 0 until 4) {
-        val yOffset = zoneCenterY + (i - 1.5f) * (size.height * 0.085f)
-        val sweepStartX = -size.width * 0.15f + size.width * 0.95f * p
-        val sweepEndX = sweepStartX + size.width * 0.38f
-        drawLine(
+        val yOffset = zoneCenterY + (i - 1.5f) * (size.height * 0.08f)
+        val sweepStartX = -size.width * 0.12f + size.width * 0.90f * p
+        val sweepEndX = sweepStartX + size.width * 0.36f
+        val startPt = Offset(sweepStartX, yOffset + 10.dp.toPx())
+        val endPt = Offset(sweepEndX, yOffset - 10.dp.toPx())
+        val ctrlPt = Offset((sweepStartX + sweepEndX) * 0.5f, yOffset - 22.dp.toPx())
+        reusablePath.reset()
+        reusablePath.moveTo(startPt.x, startPt.y)
+        reusablePath.quadraticTo(ctrlPt.x, ctrlPt.y, endPt.x, endPt.y)
+        drawPath(
+            path = reusablePath,
             brush = Brush.horizontalGradient(
                 colors = listOf(
                     Color.Transparent,
-                    accent.copy(alpha = 0.68f * alpha),
-                    Color.White.copy(alpha = 0.85f * alpha),
+                    accent.copy(alpha = 0.58f * alpha),
+                    Color.White.copy(alpha = 0.78f * alpha),
                     Color.Transparent
                 ),
                 startX = sweepStartX,
                 endX = sweepEndX
             ),
-            start = Offset(sweepStartX, yOffset + 12.dp.toPx()),
-            end = Offset(sweepEndX, yOffset - 12.dp.toPx()),
-            strokeWidth = (4.5f - i * 0.6f).dp.toPx(),
-            cap = StrokeCap.Round
+            style = Stroke(width = (3.4f - i * 0.45f).dp.toPx(), cap = StrokeCap.Round)
         )
     }
 
     // Concentric crystal frost shockwaves
-    val ring1R = size.minDimension * (0.14f + 0.62f * p)
-    val ring2R = size.minDimension * (0.06f + 0.44f * p)
+    val ring1R = size.minDimension * (0.12f + 0.52f * p)
+    val ring2R = size.minDimension * (0.05f + 0.36f * p)
     drawCircle(
-        color = accent.copy(alpha = 0.72f * alpha),
+        color = accent.copy(alpha = 0.62f * alpha),
         radius = ring1R,
         center = zoneCenter,
-        style = Stroke(width = 4.dp.toPx())
+        style = Stroke(width = 3.dp.toPx())
     )
     drawCircle(
-        color = Color.White.copy(alpha = 0.75f * alpha),
+        color = Color.White.copy(alpha = 0.66f * alpha),
         radius = ring2R,
         center = zoneCenter,
-        style = Stroke(width = 2.2.dp.toPx())
+        style = Stroke(width = 1.8.dp.toPx())
     )
 
-    // 16 bursting ice crystal shards
-    val shardCount = 16
+    // 14 crisp bursting ice crystal shards
+    val shardCount = 14
     for (i in 0 until shardCount) {
         val angle = (i * (360f / shardCount) + p * 42f) * (PI.toFloat() / 180f)
-        val dist = size.minDimension * (0.09f + (0.38f + (i % 3) * 0.10f) * p)
+        val dist = size.minDimension * (0.08f + (0.34f + (i % 3) * 0.09f) * p)
         val cx = zoneCenter.x + cos(angle) * dist
-        val cy = zoneCenter.y + sin(angle) * dist * 0.65f
-        val shardLen = (9f + (i % 3) * 4f).dp.toPx() * (1f - p * 0.35f)
+        val cy = zoneCenter.y + sin(angle) * dist * 0.60f
+        val shardLen = (8f + (i % 3) * 3.2f).dp.toPx() * (1f - p * 0.35f)
         drawIceDiamond(
             path = reusablePath,
             center = Offset(cx, cy),
             angleRad = angle,
             length = shardLen,
-            color = if (i % 2 == 0) Color.White.copy(alpha = 0.90f * alpha) else accent.copy(alpha = 0.85f * alpha)
+            color = if (i % 2 == 0) Color.White.copy(alpha = 0.86f * alpha) else accent.copy(alpha = 0.80f * alpha)
         )
     }
 }
@@ -750,32 +823,32 @@ private fun DrawScope.drawFrostTargetVfx(
     accent: Color,
     reusablePath: Path
 ) {
-    val ringR = size.minDimension * (0.05f + 0.22f * p)
+    val ringR = size.minDimension * (0.045f + 0.16f * p)
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(Color.White.copy(alpha = 0.42f * alpha), accent.copy(alpha = 0.25f * alpha), Color.Transparent),
+            colors = listOf(Color.White.copy(alpha = 0.24f * alpha), accent.copy(alpha = 0.18f * alpha), Color.Transparent),
             center = target,
-            radius = ringR * 1.4f
+            radius = ringR * 1.35f
         ),
-        radius = ringR * 1.4f,
+        radius = ringR * 1.35f,
         center = target
     )
     drawCircle(
-        color = accent.copy(alpha = 0.85f * alpha),
+        color = accent.copy(alpha = 0.80f * alpha),
         radius = ringR,
         center = target,
-        style = Stroke(width = 3.5.dp.toPx())
+        style = Stroke(width = 2.6.dp.toPx())
     )
     for (i in 0 until 8) {
         val angle = (i * 45f - p * 35f) * (PI.toFloat() / 180f)
-        val dist = size.minDimension * (0.18f * (1f - p * 0.65f))
+        val dist = size.minDimension * (0.14f * (1f - p * 0.62f))
         val pos = Offset(target.x + cos(angle) * dist, target.y + sin(angle) * dist)
         drawIceDiamond(
             path = reusablePath,
             center = pos,
             angleRad = angle,
-            length = 11.dp.toPx(),
-            color = if (i % 2 == 0) Color.White.copy(alpha = 0.92f * alpha) else accent.copy(alpha = 0.88f * alpha)
+            length = 9.dp.toPx(),
+            color = if (i % 2 == 0) Color.White.copy(alpha = 0.88f * alpha) else accent.copy(alpha = 0.84f * alpha)
         )
     }
 }
@@ -785,68 +858,106 @@ private fun DrawScope.drawArcaneProjectileVfx(
     alpha: Float,
     origin: Offset,
     target: Offset,
-    accent: Color
+    accent: Color,
+    reusablePath: Path,
+    curveBias: Float = 0f,
+    isCannonBarrage: Boolean = false
 ) {
-    val travelP = (p / 0.45f).coerceIn(0f, 1f)
-    val impactP = ((p - 0.32f) / 0.68f).coerceIn(0f, 1f)
+    val travelP = (p / 0.46f).coerceIn(0f, 1f)
+    val impactP = ((p - 0.34f) / 0.66f).coerceIn(0f, 1f)
 
-    // Comet / beam path from origin to target
-    val head = Offset(
-        x = origin.x + (target.x - origin.x) * travelP,
-        y = origin.y + (target.y - origin.y) * travelP
-    )
-    val tailP = (travelP - 0.35f).coerceIn(0f, 1f)
-    val tail = Offset(
-        x = origin.x + (target.x - origin.x) * tailP,
-        y = origin.y + (target.y - origin.y) * tailP
-    )
-    val beamAlpha = (1f - impactP * 0.85f) * alpha
-    if (beamAlpha > 0.02f) {
-        drawLine(
+    // Smooth curved parabolic trajectory from stack/caster to target
+    val midX = (origin.x + target.x) * 0.5f + curveBias * 42.dp.toPx()
+    val archOffset = if (isCannonBarrage) -34.dp.toPx() else -24.dp.toPx()
+    val ctrl = Offset(midX, minOf(origin.y, target.y) + archOffset)
+
+    fun evalQuad(t: Float): Offset {
+        val inv = 1f - t
+        return Offset(
+            x = inv * inv * origin.x + 2f * inv * t * ctrl.x + t * t * target.x,
+            y = inv * inv * origin.y + 2f * inv * t * ctrl.y + t * t * target.y
+        )
+    }
+
+    val head = evalQuad(travelP)
+    val tailP = (travelP - 0.34f).coerceIn(0f, 1f)
+    val tail = evalQuad(tailP)
+    val midArcP = (tailP + travelP) * 0.5f
+    val midArcPt = evalQuad(midArcP)
+    val beamAlpha = (1f - impactP * 0.88f) * alpha
+
+    if (beamAlpha > 0.02f && travelP > 0.01f) {
+        reusablePath.reset()
+        reusablePath.moveTo(tail.x, tail.y)
+        reusablePath.quadraticTo(midArcPt.x, midArcPt.y, head.x, head.y)
+
+        // Outer soft glow ribbon
+        drawPath(
+            path = reusablePath,
+            color = accent.copy(alpha = 0.28f * beamAlpha),
+            style = Stroke(width = if (isCannonBarrage) 11.dp.toPx() else 9.dp.toPx(), cap = StrokeCap.Round)
+        )
+        // Bright trail core
+        drawPath(
+            path = reusablePath,
             brush = Brush.linearGradient(
-                colors = listOf(Color.Transparent, accent.copy(alpha = 0.85f * beamAlpha), Color.White.copy(alpha = beamAlpha)),
+                colors = listOf(Color.Transparent, accent.copy(alpha = 0.90f * beamAlpha), Color.White.copy(alpha = beamAlpha)),
                 start = tail,
                 end = head
             ),
-            start = tail,
-            end = head,
-            strokeWidth = 7.dp.toPx(),
-            cap = StrokeCap.Round
+            style = Stroke(width = if (isCannonBarrage) 4.6.dp.toPx() else 3.8.dp.toPx(), cap = StrokeCap.Round)
+        )
+        // Glowing projectile orb
+        drawCircle(
+            color = accent.copy(alpha = 0.45f * beamAlpha),
+            radius = if (isCannonBarrage) 10.dp.toPx() else 8.5.dp.toPx(),
+            center = head
         )
         drawCircle(
-            color = Color.White.copy(alpha = beamAlpha),
-            radius = 8.dp.toPx(),
+            color = if (isCannonBarrage) HextechGoldBright.copy(alpha = beamAlpha) else Color.White.copy(alpha = beamAlpha),
+            radius = if (isCannonBarrage) 5.dp.toPx() else 4.2.dp.toPx(),
             center = head
         )
     }
 
-    // Impact shockwave & spark burst
+    // Crisp impact shockwave & spark burst (sized so unit numbers remain easy to read)
     if (impactP > 0f) {
-        val burstR = size.minDimension * (0.04f + 0.26f * impactP)
+        val burstR = size.minDimension * (0.032f + (if (isCannonBarrage) 0.145f else 0.18f) * impactP)
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(Color.White.copy(alpha = 0.55f * alpha), accent.copy(alpha = 0.35f * alpha), Color.Transparent),
+                colors = listOf(
+                    Color.White.copy(alpha = 0.36f * alpha * (1f - impactP * 0.55f)),
+                    accent.copy(alpha = 0.26f * alpha * (1f - impactP * 0.55f)),
+                    Color.Transparent
+                ),
                 center = target,
-                radius = burstR * 1.35f
+                radius = burstR * 1.3f
             ),
-            radius = burstR * 1.35f,
+            radius = burstR * 1.3f,
             center = target
         )
         drawCircle(
-            color = accent.copy(alpha = 0.85f * (1f - impactP * 0.5f) * alpha),
+            color = accent.copy(alpha = 0.85f * (1f - impactP * 0.55f) * alpha),
             radius = burstR,
             center = target,
-            style = Stroke(width = 4.dp.toPx())
+            style = Stroke(width = 2.8.dp.toPx())
         )
-        for (i in 0 until 10) {
-            val angle = (i * 36f) * (PI.toFloat() / 180f)
-            val innerR = burstR * 0.35f
-            val outerR = burstR * 1.15f
+        drawCircle(
+            color = Color.White.copy(alpha = 0.72f * (1f - impactP * 0.65f) * alpha),
+            radius = burstR * 0.62f,
+            center = target,
+            style = Stroke(width = 1.6.dp.toPx())
+        )
+        val rayCount = if (isCannonBarrage) 8 else 10
+        for (i in 0 until rayCount) {
+            val angle = (i * (360f / rayCount) + impactP * 18f) * (PI.toFloat() / 180f)
+            val innerR = burstR * 0.48f
+            val outerR = burstR * 1.12f
             drawLine(
-                color = if (i % 2 == 0) HextechGoldBright.copy(alpha = alpha) else accent.copy(alpha = alpha),
+                color = if (i % 2 == 0) HextechGoldBright.copy(alpha = 0.90f * alpha) else accent.copy(alpha = 0.85f * alpha),
                 start = Offset(target.x + cos(angle) * innerR, target.y + sin(angle) * innerR),
                 end = Offset(target.x + cos(angle) * outerR, target.y + sin(angle) * outerR),
-                strokeWidth = 2.6.dp.toPx(),
+                strokeWidth = 2.dp.toPx(),
                 cap = StrokeCap.Round
             )
         }
@@ -860,7 +971,8 @@ private fun DrawScope.drawCrimsonSiphonVfx(
     allies: List<Offset>,
     enemyNexus: Offset,
     receiverNexus: Offset,
-    accent: Color
+    accent: Color,
+    reusablePath: Path
 ) {
     val paleCrimson = Color(0xFFFCA5A5)
     val deepCrimson = Color(0xFF991B1B)
@@ -869,24 +981,24 @@ private fun DrawScope.drawCrimsonSiphonVfx(
     val healP = ((p - 0.60f) / 0.40f).coerceIn(0f, 1f)
 
     // Caster crimson aura pulse around Vladimir Lv2
-    val casterR = size.minDimension * (0.045f + 0.055f * drainP)
+    val casterR = size.minDimension * (0.04f + 0.05f * drainP)
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(accent.copy(alpha = 0.48f * alpha), Color.Transparent),
+            colors = listOf(accent.copy(alpha = 0.34f * alpha), Color.Transparent),
             center = caster,
-            radius = casterR * 1.5f
+            radius = casterR * 1.45f
         ),
-        radius = casterR * 1.5f,
+        radius = casterR * 1.45f,
         center = caster
     )
     drawCircle(
-        color = paleCrimson.copy(alpha = 0.90f * alpha),
+        color = paleCrimson.copy(alpha = 0.88f * alpha),
         radius = casterR,
         center = caster,
-        style = Stroke(width = 3.dp.toPx())
+        style = Stroke(width = 2.4.dp.toPx())
     )
 
-    // Phase 1: Vladimir -> each targeted right-hand ally (blood pulse + shockwave rings)
+    // Phase 1: Vladimir -> each targeted right-hand ally (curved blood trail + ring)
     allies.forEach { ally ->
         val ctrlY = maxOf(caster.y, ally.y) + size.height * 0.08f
         val ctrl = Offset((caster.x + ally.x) * 0.5f, ctrlY.coerceAtMost(size.height * 0.94f))
@@ -895,64 +1007,57 @@ private fun DrawScope.drawCrimsonSiphonVfx(
             x = inv * inv * caster.x + 2f * inv * drainP * ctrl.x + drainP * drainP * ally.x,
             y = inv * inv * caster.y + 2f * inv * drainP * ctrl.y + drainP * drainP * ally.y
         )
+        val midCtrl = Offset(
+            x = (caster.x + orb.x) * 0.5f,
+            y = ((caster.y + orb.y) * 0.5f + ctrl.y) * 0.5f
+        )
         val linkAlpha = (1f - strikeP * 0.65f) * alpha
-        drawLine(
+        reusablePath.reset()
+        reusablePath.moveTo(caster.x, caster.y)
+        reusablePath.quadraticTo(midCtrl.x, midCtrl.y, orb.x, orb.y)
+        drawPath(
+            path = reusablePath,
             brush = Brush.linearGradient(
-                colors = listOf(deepCrimson.copy(alpha = 0.35f * linkAlpha), accent.copy(alpha = 0.95f * linkAlpha), paleCrimson.copy(alpha = linkAlpha)),
+                colors = listOf(deepCrimson.copy(alpha = 0.25f * linkAlpha), accent.copy(alpha = 0.88f * linkAlpha), paleCrimson.copy(alpha = linkAlpha)),
                 start = caster,
                 end = orb
             ),
-            start = caster,
-            end = orb,
-            strokeWidth = 4.2.dp.toPx(),
-            cap = StrokeCap.Round
+            style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
         )
         drawCircle(
             color = paleCrimson.copy(alpha = linkAlpha),
-            radius = 7.5.dp.toPx(),
+            radius = 5.5.dp.toPx(),
             center = orb
         )
 
         // Impact pulse on the drained ally card
         val allyImpactP = ((p - 0.16f) / 0.52f).coerceIn(0f, 1f)
         if (allyImpactP > 0f) {
-            val ringR = size.minDimension * (0.045f + 0.105f * allyImpactP)
+            val ringR = size.minDimension * (0.04f + 0.085f * allyImpactP)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(accent.copy(alpha = 0.46f * alpha), Color.Transparent),
+                    colors = listOf(accent.copy(alpha = 0.30f * alpha), Color.Transparent),
                     center = ally,
-                    radius = ringR * 1.35f
+                    radius = ringR * 1.3f
                 ),
-                radius = ringR * 1.35f,
+                radius = ringR * 1.3f,
                 center = ally
             )
             drawCircle(
-                color = paleCrimson.copy(alpha = 0.92f * alpha * (1f - allyImpactP * 0.35f)),
+                color = paleCrimson.copy(alpha = 0.88f * alpha * (1f - allyImpactP * 0.35f)),
                 radius = ringR,
                 center = ally,
-                style = Stroke(width = 3.6.dp.toPx())
+                style = Stroke(width = 2.6.dp.toPx())
             )
             drawCircle(
-                color = HextechGoldBright.copy(alpha = 0.72f * alpha * (1f - allyImpactP * 0.5f)),
+                color = HextechGoldBright.copy(alpha = 0.68f * alpha * (1f - allyImpactP * 0.5f)),
                 radius = ringR * 0.65f,
                 center = ally,
-                style = Stroke(width = 2.dp.toPx())
+                style = Stroke(width = 1.6.dp.toPx())
             )
-            for (i in 0 until 6) {
-                val angle = (i * 60f + p * 40f) * (PI.toFloat() / 180f)
-                val innerR = ringR * 0.45f
-                val outerR = ringR * 1.18f
-                drawLine(
-                    color = paleCrimson.copy(alpha = 0.88f * alpha),
-                    start = Offset(ally.x + cos(angle) * innerR, ally.y + sin(angle) * innerR),
-                    end = Offset(ally.x + cos(angle) * outerR, ally.y + sin(angle) * outerR),
-                    strokeWidth = 2.4.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-            }
         }
 
-        // Phase 2: Drained ally -> Enemy Nexus crimson siphon stream
+        // Phase 2: Drained ally -> Enemy Nexus curved crimson siphon stream
         if (strikeP > 0f) {
             val sCtrl = Offset(
                 x = (ally.x + enemyNexus.x) * 0.5f - size.width * 0.05f,
@@ -964,20 +1069,21 @@ private fun DrawScope.drawCrimsonSiphonVfx(
                 y = sInv * sInv * ally.y + 2f * sInv * strikeP * sCtrl.y + strikeP * strikeP * enemyNexus.y
             )
             val sAlpha = (1f - healP * 0.7f) * alpha
-            drawLine(
+            reusablePath.reset()
+            reusablePath.moveTo(ally.x, ally.y)
+            reusablePath.quadraticTo((ally.x + sCtrl.x) * 0.5f, (ally.y + sCtrl.y) * 0.5f, sOrb.x, sOrb.y)
+            drawPath(
+                path = reusablePath,
                 brush = Brush.linearGradient(
-                    colors = listOf(accent.copy(alpha = 0.3f * sAlpha), paleCrimson.copy(alpha = sAlpha)),
+                    colors = listOf(accent.copy(alpha = 0.25f * sAlpha), paleCrimson.copy(alpha = sAlpha)),
                     start = ally,
                     end = sOrb
                 ),
-                start = ally,
-                end = sOrb,
-                strokeWidth = 4.5.dp.toPx(),
-                cap = StrokeCap.Round
+                style = Stroke(width = 3.4.dp.toPx(), cap = StrokeCap.Round)
             )
             drawCircle(
                 color = Color.White.copy(alpha = sAlpha),
-                radius = 7.dp.toPx(),
+                radius = 5.5.dp.toPx(),
                 center = sOrb
             )
         }
@@ -986,12 +1092,12 @@ private fun DrawScope.drawCrimsonSiphonVfx(
     // Impact burst on Enemy Nexus
     if (strikeP > 0.45f) {
         val hitP = ((strikeP - 0.45f) / 0.55f).coerceIn(0f, 1f)
-        val hitR = size.minDimension * (0.04f + 0.14f * hitP)
+        val hitR = size.minDimension * (0.04f + 0.11f * hitP)
         drawCircle(
-            color = accent.copy(alpha = 0.9f * alpha * (1f - hitP * 0.4f)),
+            color = accent.copy(alpha = 0.88f * alpha * (1f - hitP * 0.4f)),
             radius = hitR,
             center = enemyNexus,
-            style = Stroke(width = 3.8.dp.toPx())
+            style = Stroke(width = 3.dp.toPx())
         )
     }
 
@@ -1006,30 +1112,31 @@ private fun DrawScope.drawCrimsonSiphonVfx(
             x = hInv * hInv * enemyNexus.x + 2f * hInv * healP * hCtrl.x + healP * healP * receiverNexus.x,
             y = hInv * hInv * enemyNexus.y + 2f * hInv * healP * hCtrl.y + healP * healP * receiverNexus.y
         )
-        drawLine(
+        reusablePath.reset()
+        reusablePath.moveTo(enemyNexus.x, enemyNexus.y)
+        reusablePath.quadraticTo(hCtrl.x, hCtrl.y, hOrb.x, hOrb.y)
+        drawPath(
+            path = reusablePath,
             brush = Brush.linearGradient(
-                colors = listOf(paleCrimson.copy(alpha = 0.4f * alpha), EmeraldHeal.copy(alpha = 0.95f * alpha)),
+                colors = listOf(paleCrimson.copy(alpha = 0.35f * alpha), EmeraldHeal.copy(alpha = 0.92f * alpha)),
                 start = enemyNexus,
                 end = hOrb
             ),
-            start = enemyNexus,
-            end = hOrb,
-            strokeWidth = 5.dp.toPx(),
-            cap = StrokeCap.Round
+            style = Stroke(width = 3.8.dp.toPx(), cap = StrokeCap.Round)
         )
         drawCircle(
             color = EmeraldHeal.copy(alpha = alpha),
-            radius = 8.5.dp.toPx(),
+            radius = 6.5.dp.toPx(),
             center = hOrb
         )
         if (healP > 0.55f) {
             val haloP = ((healP - 0.55f) / 0.45f).coerceIn(0f, 1f)
-            val haloR = size.minDimension * (0.04f + 0.12f * haloP)
+            val haloR = size.minDimension * (0.04f + 0.10f * haloP)
             drawCircle(
-                color = EmeraldHeal.copy(alpha = 0.92f * alpha),
+                color = EmeraldHeal.copy(alpha = 0.88f * alpha),
                 radius = haloR,
                 center = receiverNexus,
-                style = Stroke(width = 3.5.dp.toPx())
+                style = Stroke(width = 2.8.dp.toPx())
             )
         }
     }
@@ -1041,24 +1148,33 @@ private fun DrawScope.drawTempestVfx(
     target: Offset,
     accent: Color
 ) {
-    val radius = size.minDimension * (0.07f + 0.22f * p)
+    val radius = size.minDimension * (0.055f + 0.16f * p)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(accent.copy(alpha = 0.24f * alpha), Color.Transparent),
+            center = target,
+            radius = radius * 1.35f
+        ),
+        radius = radius * 1.35f,
+        center = target
+    )
     for (i in 0 until 3) {
         val startAngle = p * 260f + i * 120f
         drawArc(
-            color = if (i == 0) HextechGoldBright.copy(alpha = alpha) else accent.copy(alpha = 0.88f * alpha),
+            color = if (i == 0) HextechGoldBright.copy(alpha = alpha) else accent.copy(alpha = 0.85f * alpha),
             startAngle = startAngle,
-            sweepAngle = 82f,
+            sweepAngle = 78f,
             useCenter = false,
             topLeft = Offset(target.x - radius, target.y - radius),
             size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f),
-            style = Stroke(width = (4.5f - i).dp.toPx(), cap = StrokeCap.Round)
+            style = Stroke(width = (3.4f - i * 0.7f).dp.toPx(), cap = StrokeCap.Round)
         )
     }
     drawCircle(
-        color = Color.White.copy(alpha = 0.5f * alpha * (1f - p * 0.4f)),
+        color = Color.White.copy(alpha = 0.55f * alpha * (1f - p * 0.4f)),
         radius = radius * 0.62f,
         center = target,
-        style = Stroke(width = 2.dp.toPx())
+        style = Stroke(width = 1.6.dp.toPx())
     )
 }
 
@@ -1067,46 +1183,50 @@ private fun DrawScope.drawGoldenShieldVfx(
     alpha: Float,
     target: Offset,
     accent: Color,
-    isClash: Boolean
+    isClash: Boolean,
+    reusablePath: Path
 ) {
-    val radius = size.minDimension * (0.06f + 0.20f * p)
+    val radius = size.minDimension * (0.05f + 0.15f * p)
     if (isClash) {
-        val slashLen = size.minDimension * (0.14f + 0.10f * p)
-        drawLine(
-            color = HextechGoldBright.copy(alpha = alpha),
-            start = Offset(target.x - slashLen, target.y - slashLen * 0.7f),
-            end = Offset(target.x + slashLen, target.y + slashLen * 0.7f),
-            strokeWidth = 4.5.dp.toPx(),
-            cap = StrokeCap.Round
+        val slashLen = size.minDimension * (0.10f + 0.08f * p)
+        // Curved twin golden blade arcs instead of flat crossed lines
+        reusablePath.reset()
+        reusablePath.moveTo(target.x - slashLen, target.y - slashLen * 0.65f)
+        reusablePath.quadraticTo(target.x, target.y - slashLen * 0.15f, target.x + slashLen, target.y + slashLen * 0.65f)
+        drawPath(
+            path = reusablePath,
+            color = HextechGoldBright.copy(alpha = 0.92f * alpha),
+            style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
         )
-        drawLine(
-            color = Color.White.copy(alpha = alpha),
-            start = Offset(target.x + slashLen, target.y - slashLen * 0.7f),
-            end = Offset(target.x - slashLen, target.y + slashLen * 0.7f),
-            strokeWidth = 4.5.dp.toPx(),
-            cap = StrokeCap.Round
+        reusablePath.reset()
+        reusablePath.moveTo(target.x + slashLen, target.y - slashLen * 0.65f)
+        reusablePath.quadraticTo(target.x, target.y + slashLen * 0.15f, target.x - slashLen, target.y + slashLen * 0.65f)
+        drawPath(
+            path = reusablePath,
+            color = Color.White.copy(alpha = 0.90f * alpha),
+            style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round)
         )
     }
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(HextechGold.copy(alpha = 0.35f * alpha), Color.Transparent),
+            colors = listOf(HextechGold.copy(alpha = 0.24f * alpha), Color.Transparent),
             center = target,
-            radius = radius * 1.4f
+            radius = radius * 1.35f
         ),
-        radius = radius * 1.4f,
+        radius = radius * 1.35f,
         center = target
     )
     drawCircle(
-        color = accent.copy(alpha = 0.90f * alpha),
+        color = accent.copy(alpha = 0.88f * alpha),
         radius = radius,
         center = target,
-        style = Stroke(width = 4.dp.toPx())
+        style = Stroke(width = 3.dp.toPx())
     )
     drawCircle(
         color = ArcaneCyan.copy(alpha = 0.65f * alpha),
         radius = radius * 0.72f,
         center = target,
-        style = Stroke(width = 2.dp.toPx())
+        style = Stroke(width = 1.6.dp.toPx())
     )
 }
 
@@ -1116,11 +1236,11 @@ private fun DrawScope.drawSeismicCosmicVfx(
     target: Offset,
     accent: Color
 ) {
-    val r1 = size.minDimension * (0.08f + 0.34f * p)
-    val r2 = size.minDimension * (0.04f + 0.22f * p)
+    val r1 = size.minDimension * (0.06f + 0.24f * p)
+    val r2 = size.minDimension * (0.03f + 0.16f * p)
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(accent.copy(alpha = 0.36f * alpha), Color.Transparent),
+            colors = listOf(accent.copy(alpha = 0.24f * alpha), Color.Transparent),
             center = target,
             radius = r1
         ),
@@ -1128,16 +1248,16 @@ private fun DrawScope.drawSeismicCosmicVfx(
         center = target
     )
     drawCircle(
-        color = accent.copy(alpha = 0.82f * alpha),
+        color = accent.copy(alpha = 0.80f * alpha),
         radius = r1,
         center = target,
-        style = Stroke(width = 3.6.dp.toPx())
+        style = Stroke(width = 2.8.dp.toPx())
     )
     drawCircle(
-        color = HextechGoldBright.copy(alpha = 0.75f * alpha),
+        color = HextechGoldBright.copy(alpha = 0.72f * alpha),
         radius = r2,
         center = target,
-        style = Stroke(width = 2.2.dp.toPx())
+        style = Stroke(width = 1.8.dp.toPx())
     )
 }
 

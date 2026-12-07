@@ -113,10 +113,10 @@ internal object ChampionLevelUpEngine {
             }
         }
         if (s.equippedRelics.any { it.id == "R0031" }) {
-            s.enemyBoard.toList().forEach { e ->
+            s.enemyBoard.filter { it.template.type != CardType.LANDMARK }.forEach { e ->
                 s = CombatResolutionEngine.stunEnemyUnit(s, e.instanceId, logs)
             }
-            logs.add("Tempest Blade làm Choáng toàn bộ kẻ địch!")
+            logs.add("Lưỡi Kiếm Cuồng Nộ làm Choáng toàn bộ kẻ địch!")
         }
         if (s.equippedRelics.any { it.id == "R0113" }) {
             s = s.copy(playerSpellMana = 3)
@@ -392,6 +392,7 @@ internal object ChampionLevelUpEngine {
             }
         )
         s = RoundEngine.refreshEvolveAndSeenKeywords(s, logs)
+        s = RoundEngine.refreshStarGemBoardAura(s)
         s = PowerResolver.onTransformToDarkin(s, newTemplate, unitInstanceId, logs)
         if (newTemplate.isChampion && oldTmpl.id != newTemplate.id) {
             s = triggerChampionOnSummonRelics(s, unitInstanceId, logs)

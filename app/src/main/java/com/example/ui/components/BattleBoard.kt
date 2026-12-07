@@ -147,7 +147,8 @@ fun BattleBoard(
     onCombatUnitDrag: (UnitOnBoard, Offset) -> Unit = { _, _ -> },
     onCombatUnitDragEnd: (UnitOnBoard, Offset) -> Unit = { _, _ -> },
     onResolveStack: () -> Unit = {},
-    onInspectStackEntry: (SpellStackEntry) -> Unit = {}
+    onInspectStackEntry: (SpellStackEntry) -> Unit = {},
+    onStackEntryBoundsChanged: (String, Rect) -> Unit = { _, _ -> }
 ) {
     BoxWithConstraints(
         modifier = modifier
@@ -352,7 +353,8 @@ fun BattleBoard(
                 onCombatUnitDrag = onCombatUnitDrag,
                 onCombatUnitDragEnd = onCombatUnitDragEnd,
                 onResolveStack = onResolveStack,
-                onInspectStackEntry = onInspectStackEntry
+                onInspectStackEntry = onInspectStackEntry,
+                onStackEntryBoundsChanged = onStackEntryBoundsChanged
             )
 
             // 3. BOTTOM RIM: Seamless Player Bench (up to 6 units, anchored near bottom)
@@ -590,7 +592,8 @@ private fun SeamlessIceBattlefieldZone(
     onCombatUnitDrag: (UnitOnBoard, Offset) -> Unit,
     onCombatUnitDragEnd: (UnitOnBoard, Offset) -> Unit,
     onResolveStack: () -> Unit,
-    onInspectStackEntry: (SpellStackEntry) -> Unit
+    onInspectStackEntry: (SpellStackEntry) -> Unit,
+    onStackEntryBoundsChanged: (String, Rect) -> Unit
 ) {
     val isPlayerPriority = combat.priorityHolder == PriorityHolder.PLAYER
     val hasActiveCombatUnits = combat.attackingUnitIds.isNotEmpty() &&
@@ -1163,25 +1166,29 @@ private fun SeamlessIceBattlefieldZone(
         }
         val displayedStack = if (combat.spellStack.isNotEmpty()) combat.spellStack else previewAttackSkills
         val isPreviewStack = combat.spellStack.isEmpty() && previewAttackSkills.isNotEmpty()
+        val stackAlignment = if (hasActiveCombatUnits) Alignment.CenterStart else Alignment.Center
+        val stackPadding = if (hasActiveCombatUnits) PaddingValues(start = 6.dp) else PaddingValues(horizontal = 6.dp)
 
         AnimatedVisibility(
             visible = displayedStack.isNotEmpty(),
             enter = fadeIn() + scaleIn(initialScale = 0.82f),
             exit = fadeOut() + scaleOut(targetScale = 0.82f),
             modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 6.dp)
+                .align(stackAlignment)
+                .padding(stackPadding)
         ) {
             FloatingSpellStackLane(
                 stack = displayedStack,
+                availableWidth = availableWidth,
                 isPreview = isPreviewStack,
                 isConfirmingPlayerAttack = combat.phase == CombatPhase.COMBAT_DECLARE_BLOCK_PHASE &&
                     combat.playerInitiatedCombat &&
                     combat.blockCommitted,
                 isPlayerPriority = isPlayerPriority,
-                medallionSize = (zoneHeight * 0.34f).coerceIn(38.dp, 54.dp),
+                medallionSize = (zoneHeight * 0.36f).coerceIn(40.dp, 56.dp),
                 descFontSize = descFontSize,
                 onInspectEntry = onInspectStackEntry,
+                onEntryBoundsChanged = onStackEntryBoundsChanged,
                 onResolveStack = onResolveStack
             )
         }
@@ -1191,12 +1198,14 @@ private fun SeamlessIceBattlefieldZone(
 @Composable
 private fun FloatingSpellStackLane(
     stack: List<SpellStackEntry>,
+    availableWidth: Dp,
     isPreview: Boolean,
     isConfirmingPlayerAttack: Boolean,
     isPlayerPriority: Boolean,
     medallionSize: Dp,
     descFontSize: TextUnit,
     onInspectEntry: (SpellStackEntry) -> Unit,
+    onEntryBoundsChanged: (String, Rect) -> Unit,
     onResolveStack: () -> Unit
 ) {
     val stackAnim = rememberInfiniteTransition(label = "stack_medallion_orbit")
@@ -1211,7 +1220,7 @@ private fun FloatingSpellStackLane(
     )
     val pulseScaleState = stackAnim.animateFloat(
         initialValue = 0.96f,
-        targetValue = 1.05f,
+        targetValue = 1.04f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 900),
             repeatMode = RepeatMode.Reverse
@@ -1219,115 +1228,170 @@ private fun FloatingSpellStackLane(
         label = "stack_pulse_scale"
     )
 
+    val itemGap = if (stack.size >= 6) 5.dp else 8.dp
+    val actionButtonReserve = if (isPlayerPriority && !isPreview) 84.dp else 16.dp
+    val maxRowForMedallions = (availableWidth - actionButtonReserve).coerceAtLeast(120.dp)
+    val effectiveMedallionSize = if (stack.size <= 5) {
+        medallionSize
+    } else {
+        minOf(
+            medallionSize,
+            ((maxRowForMedallions - itemGap * (stack.size - 1)) / stack.size.toFloat()).coerceAtLeast(38.dp)
+        )
+    }
+    val totalMedallionsWidth = effectiveMedallionSize * stack.size + itemGap * (stack.size - 1).coerceAtLeast(0)
+    val needsHorizontalScroll = totalMedallionsWidth > maxRowForMedallions
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        stack.take(5).forEach { item ->
-            key(item.id) {
-            val ringColor = if (item.sourceIsPlayer) ArcaneCyan else CrimsonNexus
-            val portraitRes = cardPortraitRes(item.card.id)
-            val entryScale = remember(item.id) { Animatable(0.55f) }
-            LaunchedEffect(item.id) {
-                entryScale.animateTo(
-                    targetValue = 1f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    )
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(medallionSize)
-                    .graphicsLayer {
-                        val combinedScale = entryScale.value * if (isPreview) 1f else pulseScaleState.value
-                        scaleX = combinedScale
-                        scaleY = combinedScale
+        Row(
+            modifier = Modifier
+                .then(
+                    if (needsHorizontalScroll) {
+                        Modifier
+                            .weight(1f, fill = false)
+                            .horizontalScroll(rememberScrollState())
+                    } else {
+                        Modifier
                     }
-                    .testTag("spell_stack_entry_${item.card.id}")
-                    .clip(CircleShape)
-                    .background(Color(0xEE223656))
-                    .border(2.2.dp, if (isPreview) HextechGoldBright else ringColor, CircleShape)
-                    .border(3.5.dp, HextechGold.copy(alpha = 0.65f), CircleShape)
-                    .clickable { onInspectEntry(item) },
-                contentAlignment = Alignment.Center
-            ) {
-                if (portraitRes != null) {
-                    val isFullFrame = isFullFrameCardArt(item.card.id)
-                    Image(
-                        painter = painterResource(id = portraitRes),
-                        contentDescription = item.card.name,
-                        contentScale = if (isFullFrame) ContentScale.Fit else ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(2.dp)
-                            .clip(CircleShape)
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Default.AutoFixHigh,
-                        contentDescription = item.card.name,
-                        tint = if (item.sourceIsPlayer) ArcaneCyan else CrimsonNexus,
-                        modifier = Modifier.size(medallionSize * 0.48f)
-                    )
-                }
-
-                // Rotating glowing arcane rune arc around each queued spell/skill medallion
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .drawWithCache {
-                            val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-                            val arcColor = (if (isPreview) HextechGoldBright else ringColor).copy(alpha = 0.85f)
-                            val goldColor = HextechGoldBright.copy(alpha = 0.72f)
-                            onDrawBehind {
-                                val angle = orbitAngleState.value
-                                drawArc(
-                                    color = arcColor,
-                                    startAngle = angle,
-                                    sweepAngle = 72f,
-                                    useCenter = false,
-                                    style = stroke
-                                )
-                                drawArc(
-                                    color = goldColor,
-                                    startAngle = angle + 180f,
-                                    sweepAngle = 54f,
-                                    useCenter = false,
-                                    style = stroke
-                                )
-                            }
-                        }
                 )
-
-                // Speed / Owner mini badge
-                Surface(
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                    shape = RoundedCornerShape(4.dp),
-                    color = Color(0xE81B2C47),
-                    border = BorderStroke(0.8.dp, HextechGoldBright)
-                ) {
-                    Text(
-                        text = if (isPreview) "KỸ NĂNG" else item.card.spellSpeed.shortBadge,
-                        fontSize = 7.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (isPreview) HextechGoldBright else ParchmentWhite,
-                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Color(0x99091324),
+                            Color(0x99091324),
+                            Color.Transparent
+                        )
                     )
+                )
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(itemGap, Alignment.CenterHorizontally)
+        ) {
+            stack.forEachIndexed { idx, item ->
+                key(item.id) {
+                    val isCannon = item.card.effectType == CardEffectType.CANNON_BARRAGE_SKILL ||
+                        item.card.effectType == CardEffectType.FINAL_SPARK_DAMAGE ||
+                        item.card.id == "card_super_mega_rocket"
+                    val ringColor = when {
+                        isPreview -> HextechGoldBright
+                        !item.sourceIsPlayer -> CrimsonNexus
+                        isCannon -> LegendaryAmber
+                        else -> ArcaneCyan
+                    }
+                    val isTopOfStack = idx == stack.lastIndex && !isPreview
+                    val portraitRes = cardPortraitRes(item.card.id)
+                    val entryScale = remember(item.id) { Animatable(0.6f) }
+                    LaunchedEffect(item.id) {
+                        entryScale.animateTo(
+                            targetValue = 1f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(effectiveMedallionSize)
+                            .onGloballyPositioned { onEntryBoundsChanged(item.id, it.boundsInRoot()) }
+                            .graphicsLayer {
+                                val combinedScale = entryScale.value * if (isTopOfStack) pulseScaleState.value else 1f
+                                scaleX = combinedScale
+                                scaleY = combinedScale
+                            }
+                            .testTag("spell_stack_entry_${item.card.id}")
+                            .clip(CircleShape)
+                            .background(Color(0xF0121E32))
+                            .border(
+                                width = if (isTopOfStack) 2.2.dp else 1.8.dp,
+                                color = ringColor,
+                                shape = CircleShape
+                            )
+                            .clickable { onInspectEntry(item) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (portraitRes != null) {
+                            val isFullFrame = isFullFrameCardArt(item.card.id)
+                            Image(
+                                painter = painterResource(id = portraitRes),
+                                contentDescription = item.card.name,
+                                contentScale = if (isFullFrame) ContentScale.Fit else ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(2.5.dp)
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.AutoFixHigh,
+                                contentDescription = item.card.name,
+                                tint = ringColor,
+                                modifier = Modifier.size(effectiveMedallionSize * 0.48f)
+                            )
+                        }
+
+                        // Rotating glowing arcane rune arc around each queued spell/skill medallion
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .drawWithCache {
+                                    val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                                    val arcColor = ringColor.copy(alpha = 0.88f)
+                                    val goldColor = HextechGoldBright.copy(alpha = 0.72f)
+                                    onDrawBehind {
+                                        val angle = orbitAngleState.value
+                                        drawArc(
+                                            color = arcColor,
+                                            startAngle = angle,
+                                            sweepAngle = 68f,
+                                            useCenter = false,
+                                            style = stroke
+                                        )
+                                        drawArc(
+                                            color = goldColor,
+                                            startAngle = angle + 180f,
+                                            sweepAngle = 52f,
+                                            useCenter = false,
+                                            style = stroke
+                                        )
+                                    }
+                                }
+                        )
+
+                        // Speed / Owner mini badge
+                        Surface(
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                            shape = RoundedCornerShape(5.dp),
+                            color = Color(0xF20D192B),
+                            border = BorderStroke(0.8.dp, ringColor.copy(alpha = 0.9f))
+                        ) {
+                            Text(
+                                text = if (isPreview) "KỸ NĂNG" else item.card.spellSpeed.shortBadge,
+                                fontSize = 7.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (isPreview) HextechGoldBright else ParchmentWhite,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
+                            )
+                        }
+                    }
                 }
-            }
             }
         }
 
         if (isPlayerPriority && !isPreview) {
             Button(
                 onClick = onResolveStack,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("resolve_stack_button"),
                 shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.2.dp, ParchmentWhite.copy(alpha = 0.45f)),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = HextechGoldBright,
                     contentColor = DarkButtonInk
@@ -1336,7 +1400,7 @@ private fun FloatingSpellStackLane(
                 Text(
                     text = if (isConfirmingPlayerAttack) "Xác Nhận" else "Dùng",
                     fontSize = descFontSize,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.ExtraBold
                 )
             }
         }

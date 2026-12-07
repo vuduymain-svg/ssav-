@@ -200,7 +200,9 @@ enum class CardEffectType {
     DEATH_MARK_TRANSFER,
     GHOST_ELUSIVE,
     DAWN_AND_DUSK,
-    REDOUBLED_VALOR
+    REDOUBLED_VALOR,
+    FALLING_COMET_OBLITERATE,
+    CANNON_BARRAGE_SKILL
 }
 
 /** 1. Loại mục tiêu người chơi có thể chỉ định */
@@ -414,6 +416,7 @@ data class UnitOnBoard(
     val ambushOriginalTemplate: CardTemplate? = null,
     val equipmentPlayedThisRound: Boolean = false,
     val hasDeathMark: Boolean = false,
+    val starGemAuraStacks: Int = 0,
     val modifierNotes: List<CardModifierEntry> = emptyList()
 ) {
     val effectivePower: Int

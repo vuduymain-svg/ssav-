@@ -220,6 +220,9 @@ internal fun removeUnit(
         if (!isEnemy && target.keywords.contains(Keyword.EPHEMERAL)) {
             s = PowerResolver.triggerZedEphemeralAllyDeath(s, target, logs, activeRng)
         }
+        if (!isEnemy) {
+            s = RoundEngine.refreshStarGemBoardAura(s)
+        }
         return cleanCombatUnitReferences(s, unitId)
     }
 
@@ -357,17 +360,43 @@ internal fun removeUnit(
             s = dealDamageToEnemyNexus(s, 1, logs)
         }
     }
-    // Relic: Voidborne Carapace (When any unit dies -> grant equipped champion its sharable keywords)
-    if (s.equippedRelics.any { it.id == "R0049" }) {
-        val sharable = target.keywords.filter { it.isSharablePositive }.toSet()
-        if (sharable.isNotEmpty()) {
+    // Relic: Mai Giáp Hóa Hư Không (R0049) — Tiến Hóa & khi bài quân bất kỳ hy sinh, ban đặc điểm của bài quân đó cho Anh Hùng
+    val voidborneCount = s.equippedRelics.count { it.id == "R0049" }
+    if (voidborneCount > 0 && target.template.type != CardType.LANDMARK && !target.isSilenced) {
+        val sharable = buildSet {
+            target.keywords.filter { it.isSharablePositive }.forEach { add(it) }
+            if (target.hasBarrier) add(Keyword.BARRIER)
+            if (target.hasSpellShield) add(Keyword.SPELLSHIELD)
+            if (target.hasDeathless) add(Keyword.DEATHLESS)
+        }
+        if (sharable.isNotEmpty() && s.playerBoard.any { it.template.isChampion && !it.isSilenced }) {
+            val impactGain = if (Keyword.IMPACT in sharable) maxOf(1, target.impactStacks) * voidborneCount else 0
+            val spiritGain = if (Keyword.SPIRIT in sharable) maxOf(1, target.spiritStacks) * voidborneCount else 0
             s = s.copy(playerBoard = s.playerBoard.map { u ->
-                if (u.template.isChampion) u.copy(keywords = u.keywords + sharable) else u
+                if (u.template.isChampion && !u.isSilenced) {
+                    u.copy(
+                        power = u.power + spiritGain,
+                        health = u.health + spiritGain,
+                        maxHealth = u.maxHealth + spiritGain,
+                        keywords = u.keywords + sharable,
+                        impactStacks = u.impactStacks + impactGain,
+                        spiritStacks = u.spiritStacks + spiritGain,
+                        hasBarrier = u.hasBarrier || Keyword.BARRIER in sharable,
+                        hasSpellShield = u.hasSpellShield || Keyword.SPELLSHIELD in sharable,
+                        hasDeathless = u.hasDeathless || Keyword.DEATHLESS in sharable
+                    )
+                } else u
             })
+            val kwNames = sharable.joinToString(", ") { it.displayName }
+            logs.add("Mai Giáp Hóa Hư Không hấp thụ đặc điểm [$kwNames] từ ${target.template.name}!")
+            s = RoundEngine.refreshEvolveAndSeenKeywords(s, logs)
         }
     }
 
     s = RoundEngine.syncChampionSpellsInHand(s)
+    if (!isEnemy) {
+        s = RoundEngine.refreshStarGemBoardAura(s)
+    }
     return CombatEngine.advanceRngStep(cleanCombatUnitReferences(s, unitId), rng)
 }
 
@@ -483,6 +512,9 @@ internal fun recallUnit(
         }
     }
 
+    if (!isEnemy) {
+        s = RoundEngine.refreshStarGemBoardAura(s)
+    }
     return s
 }
 
@@ -537,6 +569,9 @@ internal fun obliterateUnit(
     }
     logs.add("${target.template.name} bị Hủy Diệt!")
     s = RoundEngine.syncChampionSpellsInHand(s)
+    if (!isEnemy) {
+        s = RoundEngine.refreshStarGemBoardAura(s)
+    }
     return cleanCombatUnitReferences(s, unitId)
 }
 
@@ -670,6 +705,9 @@ internal fun captureUnit(
         logs.add("Giao Kèo Dài Hạn (2★): Tạo trên tay 1 bản sao ${storedCopy.template.name} giảm 1 tiêu hao!")
     }
     s = RoundEngine.syncChampionSpellsInHand(s)
+    if (!targetIsEnemy) {
+        s = RoundEngine.refreshStarGemBoardAura(s)
+    }
     return cleanCombatUnitReferences(s, targetId)
 }
 
@@ -730,7 +768,8 @@ internal fun silenceUnit(
         ambushOriginalTemplate = null,
         capturedUnits = emptyList(),
         killCount = 0,
-        hasDeathMark = false
+        hasDeathMark = false,
+        starGemAuraStacks = 0
     )
     val updatedBoard = board.map { if (it.instanceId == unitId) silenced else it }
     s = if (isEnemy) {
@@ -744,6 +783,9 @@ internal fun silenceUnit(
         )
     }
     s = releaseCapturedUnits(s, target, logs)
+    if (!isEnemy) {
+        s = RoundEngine.refreshStarGemBoardAura(s)
+    }
     logs.add("${target.template.name} bị Câm Lặng!")
     return s
 }

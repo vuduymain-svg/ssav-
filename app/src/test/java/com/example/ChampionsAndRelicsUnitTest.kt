@@ -63,8 +63,8 @@ class ChampionsAndRelicsUnitTest {
 
     @Test
     fun `relic catalog keeps only Vietnamese relics with artwork and migrates stale loadouts`() = runTest {
-        assertEquals(16, CardCatalog.relics.size)
-        assertEquals(16, CardCatalog.relics.map { it.id }.distinct().size)
+        assertEquals(29, CardCatalog.relics.size)
+        assertEquals(29, CardCatalog.relics.map { it.id }.distinct().size)
         assertTrue(CardCatalog.relics.all { it.id.startsWith("R") })
         assertTrue(CardCatalog.relics.none { it.id.startsWith("relic_") })
         assertTrue(CardCatalog.relics.all { com.example.ui.screens.relicArtworkRes(it.id) != null })
@@ -75,7 +75,9 @@ class ChampionsAndRelicsUnitTest {
         assertEquals(
             setOf(
                 "R0037", "R0052", "R0017", "R0003", "R0041", "R0050",
-                "R0169", "R0053", "R0170", "R0001", "R0040", "R0011", "R0020"
+                "R0169", "R0053", "R0170", "R0001", "R0040", "R0011", "R0020",
+                "R0031", "R0049", "R0045", "R0066", "R0067", "R0068", "R0043",
+                "R0038", "R0022", "R0002", "R0019", "R0004", "R0021"
             ),
             CardCatalog.relics.filter { it.rarity == com.example.model.Rarity.RARE }.map { it.id }.toSet()
         )
@@ -119,7 +121,7 @@ class ChampionsAndRelicsUnitTest {
         val meta = repo.legendProfile.first()
         assertFalse(meta.ownedRelicIds.any { it.startsWith("relic_") })
         assertFalse(meta.ownedRelicIds.contains("R0013"))
-        assertEquals(42, meta.ownedRelicIds.size) // 13 Rare * 3 + 3 Epic * 1
+        assertEquals(81, meta.ownedRelicIds.size) // 26 Rare * 3 + 3 Epic * 1
         CardCatalog.relics.forEach { relic ->
             val expectedCount = if (relic.rarity == Rarity.RARE) 3 else 1
             assertEquals(expectedCount, meta.ownedRelicIds.count { it == relic.id })
@@ -2701,5 +2703,736 @@ class ChampionsAndRelicsUnitTest {
             assertEquals("card_vladimir", hc.template.id)
             assertTrue(afterVladRemoved.effectiveIsFleeting(hc))
         }
+    }
+
+    @Test
+    fun `tempestBladeStunsAllEnemyUnitsOnChampionLevelUp`() {
+        val tempestBlade = CardCatalog.getRelic("R0031")
+        assertEquals("Lưỡi Kiếm Cuồng Nộ", tempestBlade.name)
+        assertEquals("Khi ta thăng cấp, Làm Choáng tất cả kẻ địch.", tempestBlade.description)
+
+        val adv = AdventureCatalog.getAdventure("adv_demacia_outskirts")
+        val node = adv.mapNodes.first { it.id == "d_fight_1a" }
+        val garenUnit = UnitOnBoard(
+            instanceId = "u_garen",
+            template = CardCatalog.getCard("card_garen"),
+            ownerIsPlayer = true,
+            power = 5,
+            health = 5,
+            maxHealth = 5,
+            keywords = setOf(Keyword.REGENERATION),
+            levelProgress = 2
+        )
+        val enemyA = UnitOnBoard(
+            instanceId = "eu_1",
+            template = CardCatalog.getCard("card_cithria"),
+            ownerIsPlayer = false,
+            power = 2,
+            health = 2,
+            maxHealth = 2,
+            keywords = emptySet()
+        )
+        val enemyB = UnitOnBoard(
+            instanceId = "eu_2",
+            template = CardCatalog.getCard("card_badgerbear"),
+            ownerIsPlayer = false,
+            power = 3,
+            health = 4,
+            maxHealth = 4,
+            keywords = emptySet()
+        )
+        val enemyLandmark = UnitOnBoard(
+            instanceId = "eu_landmark",
+            template = CardCatalog.getCard("card_sun_disc"),
+            ownerIsPlayer = false,
+            power = 0,
+            health = 0,
+            maxHealth = 0,
+            keywords = emptySet()
+        )
+
+        val state = CombatState(
+            encounterNode = node,
+            adventure = adv,
+            championId = "champ_garen",
+            starLevel = 1,
+            equippedRelics = listOf(tempestBlade),
+            activePowers = emptyList(),
+            mutators = emptyList(),
+            playerNexusHp = 30,
+            playerMaxHp = 30,
+            enemyNexusHp = 20,
+            enemyMaxHp = 20,
+            playerMana = 3,
+            playerMaxMana = 3,
+            playerBoard = listOf(garenUnit),
+            enemyBoard = listOf(enemyA, enemyB, enemyLandmark),
+            phase = CombatPhase.MAIN_ACTION_PHASE,
+            priorityHolder = PriorityHolder.PLAYER
+        )
+
+        val afterLevel = CombatEngine.checkChampionLevelUps(state, mutableListOf())
+        assertTrue(afterLevel.playerBoard.first { it.instanceId == "u_garen" }.isLeveledUp)
+        assertTrue(afterLevel.enemyBoard.first { it.instanceId == "eu_1" }.isStunned)
+        assertTrue(afterLevel.enemyBoard.first { it.instanceId == "eu_2" }.isStunned)
+        assertFalse(afterLevel.enemyBoard.first { it.instanceId == "eu_landmark" }.isStunned)
+    }
+
+    @Test
+    fun `voidborneCarapaceGrantsEvolveAbsorbsDyingUnitKeywordsAndTriggersEvolveAtSixKeywords`() {
+        val voidborne = CardCatalog.getRelic("R0049")
+        assertEquals("Mai Giáp Hóa Hư Không", voidborne.name)
+        assertEquals("Tiến Hóa.\nKhi tùy tùng BẤT KỲ hy sinh, ban cho ta đặc điểm của bài quân đó.", voidborne.description)
+
+        val adv = AdventureCatalog.getAdventure("adv_demacia_outskirts")
+        val node = adv.mapNodes.first { it.id == "d_fight_1a" }
+        val garenHand = HandCardInstance("hc_garen", CardCatalog.getCard("card_garen"), effectiveCost = 5)
+        val dyingAlly = UnitOnBoard(
+            instanceId = "ally_1",
+            template = CardCatalog.getCard("card_cithria"),
+            ownerIsPlayer = true,
+            power = 2,
+            health = 2,
+            maxHealth = 2,
+            keywords = setOf(Keyword.TOUGH, Keyword.CHALLENGER, Keyword.IMPACT),
+            impactStacks = 1
+        )
+        val dyingEnemy = UnitOnBoard(
+            instanceId = "enemy_1",
+            template = CardCatalog.getCard("card_badgerbear"),
+            ownerIsPlayer = false,
+            power = 3,
+            health = 4,
+            maxHealth = 4,
+            keywords = setOf(Keyword.OVERWHELM, Keyword.LIFESTEAL, Keyword.BARRIER, Keyword.SPELLSHIELD),
+            hasBarrier = true,
+            hasSpellShield = true
+        )
+
+        val state = CombatState(
+            encounterNode = node,
+            adventure = adv,
+            championId = "champ_garen",
+            starLevel = 1,
+            equippedRelics = listOf(voidborne),
+            activePowers = emptyList(),
+            mutators = emptyList(),
+            playerNexusHp = 30,
+            playerMaxHp = 30,
+            enemyNexusHp = 20,
+            enemyMaxHp = 20,
+            playerMana = 5,
+            playerMaxMana = 5,
+            playerHand = listOf(garenHand),
+            playerBoard = listOf(dyingAlly),
+            enemyBoard = listOf(dyingEnemy),
+            phase = CombatPhase.MAIN_ACTION_PHASE,
+            priorityHolder = PriorityHolder.PLAYER
+        )
+
+        // Summon Garen -> receives EVOLVE from Voidborne Carapace
+        val afterSummon = CombatEngine.playCardFromHand(state, "hc_garen")
+        val garenOnBoard = afterSummon.playerBoard.first { it.template.id == "card_garen" }
+        assertTrue(garenOnBoard.keywords.contains(Keyword.EVOLVE))
+        assertFalse(garenOnBoard.hasEvolveBonusApplied)
+
+        // Ally follower dies -> Garen absorbs Tough, Challenger, Impact (seen keywords: Regen, Tough, Challenger, Impact = 4)
+        val afterAllyDies = CombatResolutionEngine.removeUnit(
+            afterSummon,
+            "ally_1",
+            isEnemy = false,
+            logs = mutableListOf()
+        )
+        val garenAfterAlly = afterAllyDies.playerBoard.first { it.template.id == "card_garen" }
+        assertTrue(garenAfterAlly.keywords.containsAll(setOf(Keyword.TOUGH, Keyword.CHALLENGER, Keyword.IMPACT)))
+        assertEquals(1, garenAfterAlly.impactStacks)
+        assertFalse(garenAfterAlly.hasEvolveBonusApplied)
+
+        // Enemy follower dies -> Garen absorbs Overwhelm, Lifesteal, Barrier, SpellShield -> reaches 6+ keywords -> Evolve (+2|+2) triggers!
+        val afterEnemyDies = CombatResolutionEngine.removeUnit(
+            afterAllyDies,
+            "enemy_1",
+            isEnemy = true,
+            logs = mutableListOf()
+        )
+        val evolvedGaren = afterEnemyDies.playerBoard.first { it.template.id == "card_garen" }
+        assertTrue(evolvedGaren.keywords.containsAll(setOf(Keyword.OVERWHELM, Keyword.LIFESTEAL, Keyword.BARRIER, Keyword.SPELLSHIELD)))
+        assertTrue(evolvedGaren.hasBarrier)
+        assertTrue(evolvedGaren.hasSpellShield)
+        assertTrue(evolvedGaren.hasEvolveBonusApplied)
+        assertEquals(garenOnBoard.power + 2, evolvedGaren.power)
+        assertEquals(garenOnBoard.health + 2, evolvedGaren.health)
+    }
+
+    @Test
+    fun `gatebreakerAndDreadwayChaseGunWorkAndStackProperly`() {
+        val gatebreaker = CardCatalog.getRelic("R0038")
+        val dreadway = CardCatalog.getRelic("R0022")
+        assertEquals("Nhà Thông Thái Phá Thành", gatebreaker.name)
+        assertEquals("-1|-0. Xuất Trận: Ta ra đòn lên Nhà Chính của đối thủ.", gatebreaker.description)
+        assertEquals("Pháo Mũi Tàu Dreadway", dreadway.name)
+        assertEquals("Khi ta được triệu hồi, tạo trên tay 2 lá Bắn Cảnh Cáo.", dreadway.description)
+
+        val adv = AdventureCatalog.getAdventure("adv_demacia_outskirts")
+        val node = adv.mapNodes.first { it.id == "d_fight_1a" }
+        val garenHand = HandCardInstance("hc_garen", CardCatalog.getCard("card_garen"), effectiveCost = 5)
+        // 2x Gatebreaker (-2|-0 total -> Garen 5|5 becomes 3|5 and strikes twice on Play = 6 dmg) + 1x Dreadway (2 Warning Shots)
+        val state = CombatState(
+            encounterNode = node,
+            adventure = adv,
+            championId = "champ_garen",
+            starLevel = 1,
+            equippedRelics = listOf(gatebreaker, gatebreaker, dreadway),
+            activePowers = emptyList(),
+            mutators = emptyList(),
+            playerNexusHp = 30,
+            playerMaxHp = 30,
+            enemyNexusHp = 20,
+            enemyMaxHp = 20,
+            playerMana = 5,
+            playerMaxMana = 5,
+            playerHand = listOf(garenHand),
+            phase = CombatPhase.MAIN_ACTION_PHASE,
+            priorityHolder = PriorityHolder.PLAYER
+        )
+
+        val afterPlay = CombatEngine.playCardFromHand(state, "hc_garen")
+        val garenOnBoard = afterPlay.playerBoard.single()
+        // 5|5 base -> -2|-0 from 2x Gatebreaker = 3|5 -> strikes twice (3*2 = 6 dmg) -> levels up (+1|+1) to 4|6
+        assertEquals(4, garenOnBoard.power)
+        assertEquals(6, garenOnBoard.health)
+        // Struck enemy Nexus twice for 3 each = 6 damage (20 -> 14)
+        assertEquals(14, afterPlay.enemyNexusHp)
+        // Garen gained 2 strike progress and leveled up immediately!
+        assertTrue(garenOnBoard.isLeveledUp)
+
+        // Dreadway created 2 non-Fleeting Warning Shots
+        val warningShots = afterPlay.playerHand.filter { it.template.id == "card_warning_shot" }
+        assertEquals(2, warningShots.size)
+        warningShots.forEach { ws ->
+            assertEquals(0, afterPlay.effectivePlayCost(ws))
+            assertFalse(afterPlay.effectiveIsFleeting(ws))
+        }
+        val afterWs1 = CombatEngine.playCardFromHand(afterPlay.copy(priorityHolder = PriorityHolder.PLAYER), warningShots[0].instanceId)
+        assertEquals(13, afterWs1.enemyNexusHp)
+    }
+
+    @Test
+    fun `archangelsStaffAndArcaneCometTriggerAtRoundStartAndCometObliteratesUnitsOrLandmarks`() {
+        val archangel = CardCatalog.getRelic("R0002")
+        val comet = CardCatalog.getRelic("R0004")
+        assertEquals("Quyền Trượng Thiên Thần", archangel.name)
+        assertEquals("Bắt Đầu Vòng Đấu: Hồi lại năng lượng bài phép.", archangel.description)
+        assertEquals("Thiên Thạch Bí Ẩn", comet.name)
+        assertEquals("Bắt Đầu Vòng Đấu: Tạo trên tay 1 lá Sao Chổi Rơi Phù Du.", comet.description)
+
+        val adv = AdventureCatalog.getAdventure("adv_demacia_outskirts")
+        val node = adv.mapNodes.first { it.id == "d_fight_1a" }
+        val luxOnBoard = UnitOnBoard(
+            instanceId = "u_lux",
+            template = CardCatalog.getCard("card_lux"),
+            ownerIsPlayer = true,
+            power = 3,
+            health = 5,
+            maxHealth = 5,
+            keywords = setOf(Keyword.BARRIER),
+            hasBarrier = true
+        )
+        val enemyLandmark = UnitOnBoard(
+            instanceId = "eu_lm",
+            template = CardCatalog.getCard("card_sun_disc"),
+            ownerIsPlayer = false,
+            power = 0,
+            health = 0,
+            maxHealth = 0,
+            keywords = emptySet()
+        )
+        val state = CombatState(
+            encounterNode = node,
+            adventure = adv,
+            championId = "champ_lux",
+            starLevel = 1,
+            equippedRelics = listOf(archangel, comet),
+            activePowers = emptyList(),
+            mutators = emptyList(),
+            round = 1,
+            playerNexusHp = 30,
+            playerMaxHp = 30,
+            enemyNexusHp = 20,
+            enemyMaxHp = 20,
+            playerMana = 0,
+            playerMaxMana = 4,
+            playerSpellMana = 0,
+            playerBoard = listOf(luxOnBoard),
+            enemyBoard = listOf(enemyLandmark),
+            phase = CombatPhase.MAIN_ACTION_PHASE,
+            priorityHolder = PriorityHolder.PLAYER
+        )
+
+        val round2 = CombatEngine.advanceToNextRound(state, mutableListOf())
+        // Archangel's Staff refills spell mana to 3
+        assertEquals(3, round2.playerSpellMana)
+        // Arcane Comet creates 1 Fleeting Falling Comet
+        val cometCard = round2.playerHand.single { it.template.id == "card_falling_comet" }
+        assertTrue(round2.effectiveIsFleeting(cometCard))
+        assertEquals(6, round2.effectivePlayCost(cometCard))
+
+        // Both spells have full-frame card artwork mapped
+        assertNotNull(com.example.ui.components.cardPortraitRes("card_warning_shot"))
+        assertNotNull(com.example.ui.components.cardPortraitRes("card_falling_comet"))
+        assertTrue(com.example.ui.components.isFullFrameCardArt("card_warning_shot"))
+        assertTrue(com.example.ui.components.isFullFrameCardArt("card_falling_comet"))
+
+        // Falling Comet can target any unit or Landmark (enemy or ally)
+        val playerTurnRound2 = round2.copy(priorityHolder = PriorityHolder.PLAYER)
+        val validTargets = CombatEngine.getValidSpellTargetIds(playerTurnRound2, cometCard.template)
+        assertTrue(validTargets.first.contains("eu_lm"))
+        assertTrue(validTargets.second.contains("u_lux"))
+        val afterCometCast = CombatEngine.playCardFromHand(playerTurnRound2, cometCard.instanceId, targetUnitId = "eu_lm")
+        val resolvedComet = if (afterCometCast.spellStack.isNotEmpty()) {
+            CombatEngine.resolveSpellStack(afterCometCast)
+        } else {
+            afterCometCast
+        }
+        assertTrue(resolvedComet.enemyBoard.none { it.instanceId == "eu_lm" })
+        assertTrue(resolvedComet.enemyGraveyard.isEmpty())
+    }
+
+    @Test
+    fun `berserkersBuckleBuffsChampionWhenSurvivingDamage`() {
+        val buckle = CardCatalog.getRelic("R0019")
+        assertEquals("Thắt Lưng Cuồng Binh", buckle.name)
+        assertEquals("Nếu ta nhận sát thương và sống sót, ban cho ta +2|+2.", buckle.description)
+
+        val adv = AdventureCatalog.getAdventure("adv_demacia_outskirts")
+        val node = adv.mapNodes.first { it.id == "d_fight_1a" }
+        val garenUnit = UnitOnBoard(
+            instanceId = "u_garen",
+            template = CardCatalog.getCard("card_garen"),
+            ownerIsPlayer = true,
+            power = 5,
+            health = 5,
+            maxHealth = 5,
+            keywords = setOf(Keyword.REGENERATION)
+        )
+        val state = CombatState(
+            encounterNode = node,
+            adventure = adv,
+            championId = "champ_garen",
+            starLevel = 1,
+            equippedRelics = listOf(buckle, buckle),
+            activePowers = emptyList(),
+            mutators = emptyList(),
+            playerNexusHp = 30,
+            playerMaxHp = 30,
+            enemyNexusHp = 20,
+            enemyMaxHp = 20,
+            playerBoard = listOf(garenUnit),
+            phase = CombatPhase.MAIN_ACTION_PHASE,
+            priorityHolder = PriorityHolder.PLAYER
+        )
+
+        // Takes 2 damage (5 -> 3 HP), survives -> 2x Buckle grants +4|+4 (5/3 -> 9/7, maxHp 9)
+        val afterDamage = CombatEngine.damageUnit(state, "u_garen", isEnemy = false, damage = 2, logs = mutableListOf())
+        val buffed = afterDamage.playerBoard.single()
+        assertEquals(9, buffed.power)
+        assertEquals(7, buffed.health)
+        assertEquals(9, buffed.maxHealth)
+    }
+
+    @Test
+    fun `guardianAngelGrantsTwoRevivesHealthAndDeathless`() {
+        val guardianAngel = CardCatalog.getRelic("R0021")
+        assertEquals("Thiên Thần Hộ Mệnh", guardianAngel.name)
+        assertEquals("Bắt đầu chuyến phiêu lưu với +2 lượt Hồi Sinh, +0|+2 và Bất Diệt.", guardianAngel.description)
+
+        val loadout = ChampionLoadout(
+            championId = "champ_garen",
+            isUnlocked = true,
+            starLevel = 6,
+            championLevel = 30,
+            equippedRelics = listOf("R0021", "R0021")
+        )
+        // Base 1 + 2*2 = 5 revives
+        assertEquals(5, loadout.startingRevives)
+
+        val adv = AdventureCatalog.getAdventure("adv_demacia_outskirts")
+        val node = adv.mapNodes.first { it.id == "d_fight_1a" }
+        val garenHand = HandCardInstance("hc_garen", CardCatalog.getCard("card_garen"), effectiveCost = 5)
+        val state = CombatState(
+            encounterNode = node,
+            adventure = adv,
+            championId = "champ_garen",
+            starLevel = 1,
+            equippedRelics = listOf(guardianAngel),
+            activePowers = emptyList(),
+            mutators = emptyList(),
+            playerNexusHp = 30,
+            playerMaxHp = 30,
+            enemyNexusHp = 20,
+            enemyMaxHp = 20,
+            playerMana = 5,
+            playerMaxMana = 5,
+            playerHand = listOf(garenHand),
+            phase = CombatPhase.MAIN_ACTION_PHASE,
+            priorityHolder = PriorityHolder.PLAYER
+        )
+
+        val afterSummon = CombatEngine.playCardFromHand(state, "hc_garen")
+        val summoned = afterSummon.playerBoard.single()
+        assertEquals(5, summoned.power)
+        assertEquals(7, summoned.health)
+        assertTrue(summoned.keywords.contains(Keyword.DEATHLESS))
+        assertTrue(summoned.hasDeathless)
+
+        // Lethal damage triggers Deathless: revives Stunned with 1 HP and loses Deathless
+        val afterLethal = CombatEngine.damageUnit(afterSummon, summoned.instanceId, isEnemy = false, damage = 10, logs = mutableListOf())
+        val revived = afterLethal.playerBoard.single()
+        assertEquals(1, revived.health)
+        assertTrue(revived.isStunned)
+        assertFalse(revived.hasDeathless)
+        assertFalse(revived.keywords.contains(Keyword.DEATHLESS))
+    }
+
+    @Test
+    fun `corruptedStarFragmentGrantsSupportSacrificesSupportedAllyAndAbsorbsStatsAndKeywords`() {
+        val relic = CardCatalog.getRelic("R0045")
+        assertEquals("Mảnh Sao Biến Đổi", relic.name)
+        assertEquals(
+            "Hỗ Trợ: Hy sinh đồng minh được ta hỗ trợ và ban cho ta đặc điểm và chỉ số của đồng minh.",
+            relic.description
+        )
+        assertEquals(Keyword.SUPPORT, relic.grantedKeyword)
+
+        val adv = AdventureCatalog.getAdventure("adv_demacia_outskirts")
+        val node = adv.mapNodes.first { it.id == "d_fight_1a" }
+        val luxHand = HandCardInstance("hc_lux", CardCatalog.getCard("card_lux"), effectiveCost = 5)
+        val ally = UnitOnBoard(
+            instanceId = "u_ally",
+            template = CardCatalog.getCard("card_badgerbear"),
+            ownerIsPlayer = true,
+            power = 4,
+            health = 3,
+            maxHealth = 4,
+            keywords = setOf(Keyword.OVERWHELM, Keyword.SPELLSHIELD, Keyword.IMPACT),
+            impactStacks = 2,
+            hasSpellShield = true
+        )
+        val state = CombatState(
+            encounterNode = node,
+            adventure = adv,
+            championId = "champ_lux",
+            starLevel = 1,
+            equippedRelics = listOf(relic),
+            activePowers = emptyList(),
+            mutators = emptyList(),
+            playerNexusHp = 30,
+            playerMaxHp = 30,
+            enemyNexusHp = 20,
+            enemyMaxHp = 20,
+            playerMana = 10,
+            playerMaxMana = 10,
+            playerHasAttackToken = true,
+            playerHand = listOf(luxHand),
+            playerBoard = listOf(ally),
+            phase = CombatPhase.MAIN_ACTION_PHASE,
+            priorityHolder = PriorityHolder.PLAYER
+        )
+
+        val afterPlay = CombatEngine.playCardFromHand(state, "hc_lux")
+        val lux = afterPlay.playerBoard.first { it.template.id == "card_lux" }
+        assertTrue(lux.keywords.contains(Keyword.SUPPORT))
+
+        val declared = afterPlay.copy(
+            phase = CombatPhase.COMBAT_DECLARE_ATTACK_PHASE,
+            playerInitiatedCombat = true,
+            priorityHolder = PriorityHolder.PLAYER,
+            attackingUnitIds = listOf(lux.instanceId, ally.instanceId)
+        )
+        val afterAttackCommit = CombatEngine.commitPlayerAttack(declared)
+
+        // Ally was sacrificed, Lux absorbed +4|+3 and Overwhelm/SpellShield/Impact(2)
+        assertFalse(afterAttackCommit.playerBoard.any { it.instanceId == ally.instanceId })
+        val luxAfter = afterAttackCommit.playerBoard.single()
+        assertEquals(lux.power + 4, luxAfter.power)
+        assertEquals(lux.health + 3, luxAfter.health)
+        assertEquals(lux.maxHealth + 4, luxAfter.maxHealth)
+        assertTrue(luxAfter.keywords.contains(Keyword.OVERWHELM))
+        assertTrue(luxAfter.keywords.contains(Keyword.SPELLSHIELD))
+        assertTrue(luxAfter.hasSpellShield)
+        assertTrue(luxAfter.keywords.contains(Keyword.IMPACT))
+        assertEquals(2, luxAfter.impactStacks)
+        assertEquals(listOf(lux.instanceId), afterAttackCommit.attackingUnitIds)
+    }
+
+    @Test
+    fun `chemtechDuplicatorCopiesSpellsOnBoardWithSixManaGems`() {
+        val chemtech = CardCatalog.getRelic("R0066")
+        assertEquals("Máy Sao Chép Hóa Kỹ", chemtech.name)
+        assertEquals(
+            "Khi ngươi sử dụng 1 bài phép, nếu ngươi có 6+ ngọc năng lượng, sao chép hiệu ứng bài phép đó lên cùng mục tiêu.",
+            chemtech.description
+        )
+
+        val adv = AdventureCatalog.getAdventure("adv_demacia_outskirts")
+        val node = adv.mapNodes.first { it.id == "d_fight_1a" }
+        val luxUnit = UnitOnBoard("u_lux", CardCatalog.getCard("card_lux"), true, 3, 5, 5, emptySet())
+        val enemy = UnitOnBoard("e_1", CardCatalog.getCard("card_badgerbear"), false, 4, 5, 5, emptySet())
+        val mystic = HandCardInstance("sp_m", CardCatalog.getCard("card_mystic_shot"), effectiveCost = 2)
+        val warning = HandCardInstance("sp_w", CardCatalog.getCard("card_warning_shot"), effectiveCost = 0)
+
+        // 1. With < 6 mana gems, Mystic Shot deals 2 damage (not copied)
+        val fiveManaState = CombatState(
+            encounterNode = node,
+            adventure = adv,
+            championId = "champ_lux",
+            starLevel = 1,
+            equippedRelics = listOf(chemtech),
+            activePowers = emptyList(),
+            mutators = emptyList(),
+            playerNexusHp = 30,
+            playerMaxHp = 30,
+            enemyNexusHp = 20,
+            enemyMaxHp = 20,
+            playerMana = 5,
+            playerMaxMana = 5,
+            playerHand = listOf(mystic),
+            playerBoard = listOf(luxUnit),
+            enemyBoard = listOf(enemy),
+            phase = CombatPhase.MAIN_ACTION_PHASE,
+            priorityHolder = PriorityHolder.PLAYER
+        )
+        val fiveManaResolved = CombatEngine.resolveSpellStack(
+            CombatEngine.playCardFromHand(fiveManaState, "sp_m", targetUnitId = "e_1")
+        )
+        assertEquals(3, fiveManaResolved.enemyBoard.single().health)
+
+        // 2. With 6+ mana gems but Lux NOT on board -> not copied
+        val noLuxResolved = CombatEngine.resolveSpellStack(
+            CombatEngine.playCardFromHand(
+                fiveManaState.copy(playerMana = 6, playerMaxMana = 6, playerBoard = emptyList()),
+                "sp_m",
+                targetUnitId = "e_1"
+            )
+        )
+        assertEquals(3, noLuxResolved.enemyBoard.single().health)
+
+        // 3. With 6 mana gems and Lux on board -> Mystic Shot is copied onto same target (2 + 2 = 4 dmg -> 5 -> 1 HP)
+        val sixManaFast = CombatEngine.playCardFromHand(
+            fiveManaState.copy(playerMana = 6, playerMaxMana = 6, playerHand = listOf(mystic, warning)),
+            "sp_m",
+            targetUnitId = "e_1"
+        )
+        assertEquals(2, sixManaFast.spellStack.size)
+        val sixManaFastResolved = CombatEngine.resolveSpellStack(sixManaFast).copy(priorityHolder = PriorityHolder.PLAYER)
+        assertEquals(1, sixManaFastResolved.enemyBoard.single().health)
+
+        // 4. Burst spell (Warning Shot) also gets duplicated -> 1 + 1 = 2 Enemy Nexus damage
+        val afterBurst = CombatEngine.playCardFromHand(sixManaFastResolved, "sp_w")
+        assertEquals(18, afterBurst.enemyNexusHp)
+    }
+
+    @Test
+    fun `riptideBatteryTriggersPlunderCannonBarragesEqualToCost`() {
+        val riptide = CardCatalog.getRelic("R0067")
+        assertEquals("Năng Lượng Thủy Triều", riptide.name)
+        assertEquals("Cưỡng Đoạt: Sử dụng Mưa Đại Bác với số lần bằng với tiêu hao của ta.", riptide.description)
+
+        val adv = AdventureCatalog.getAdventure("adv_demacia_outskirts")
+        val node = adv.mapNodes.first { it.id == "d_fight_1a" }
+        val garenHand = HandCardInstance("hc_garen", CardCatalog.getCard("card_garen"), effectiveCost = 5)
+        val enemy = UnitOnBoard("e_1", CardCatalog.getCard("card_spiderling"), false, 1, 2, 2, emptySet())
+
+        // Without Plunder active -> 0 Cannon Barrages queued
+        val noPlunderState = CombatState(
+            encounterNode = node,
+            adventure = adv,
+            championId = "champ_garen",
+            starLevel = 1,
+            equippedRelics = listOf(riptide),
+            activePowers = emptyList(),
+            mutators = emptyList(),
+            playerNexusHp = 30,
+            playerMaxHp = 30,
+            enemyNexusHp = 20,
+            enemyMaxHp = 20,
+            playerMana = 5,
+            playerMaxMana = 5,
+            playerPlunderActive = false,
+            playerHand = listOf(garenHand),
+            enemyBoard = listOf(enemy),
+            phase = CombatPhase.MAIN_ACTION_PHASE,
+            priorityHolder = PriorityHolder.PLAYER
+        )
+        val afterNoPlunder = CombatEngine.playCardFromHand(noPlunderState, "hc_garen")
+        assertTrue(afterNoPlunder.spellStack.isEmpty())
+
+        // With Plunder active -> 5 Cannon Barrages queued (cost 5); 1st kills 2-HP spiderling, remaining 4 hit Enemy Nexus for 1 each
+        val afterPlunderPlay = CombatEngine.playCardFromHand(
+            noPlunderState.copy(playerPlunderActive = true),
+            "hc_garen"
+        )
+        assertEquals(5, afterPlunderPlay.spellStack.size)
+        assertTrue(afterPlunderPlay.spellStack.all { it.card.id == "skill_cannon_barrage" })
+
+        val resolved = CombatEngine.resolveSpellStack(afterPlunderPlay)
+        assertTrue(resolved.enemyBoard.isEmpty())
+        assertEquals(16, resolved.enemyNexusHp)
+    }
+
+    @Test
+    fun `riptideBatteryTriggersTwiceWhenChampionLevelsUpOnPlay`() {
+        val riptide = CardCatalog.getRelic("R0067")
+        val adv = AdventureCatalog.getAdventure("adv_demacia_outskirts")
+        val node = adv.mapNodes.first { it.id == "d_fight_1a" }
+        val lissHand = HandCardInstance("hc_liss", CardCatalog.getCard("card_lissandra"), effectiveCost = 3)
+        val enemy = UnitOnBoard("e_1", CardCatalog.getCard("card_spiderling"), false, 4, 2, 2, emptySet())
+
+        // 3-mana champion (Lissandra) played with Plunder active + level-up condition already met (2x 8+ cost summoned)
+        // -> fires 3 Cannon Barrages on play + 3 more on immediate Level Up = 6 total!
+        val levelUpOnPlayState = CombatState(
+            encounterNode = node,
+            adventure = adv,
+            championId = "champ_lissandra",
+            starLevel = 1,
+            equippedRelics = listOf(riptide),
+            activePowers = emptyList(),
+            mutators = emptyList(),
+            playerNexusHp = 30,
+            playerMaxHp = 30,
+            enemyNexusHp = 20,
+            enemyMaxHp = 20,
+            playerMana = 3,
+            playerMaxMana = 3,
+            playerPlunderActive = true,
+            playerEightPlusSummonedCount = 2,
+            playerHand = listOf(lissHand),
+            enemyBoard = listOf(enemy),
+            phase = CombatPhase.MAIN_ACTION_PHASE,
+            priorityHolder = PriorityHolder.PLAYER
+        )
+
+        val afterPlay = CombatEngine.playCardFromHand(levelUpOnPlayState, "hc_liss")
+        assertTrue(afterPlay.leveledUpPlayerChampionIds.contains("card_lissandra"))
+        assertEquals(6, afterPlay.spellStack.size)
+        assertTrue(afterPlay.spellStack.all { it.card.id == "skill_cannon_barrage" })
+
+        // Resolving 6 Cannon Barrages against 4|2 enemy: 1st kills the 2-HP enemy, remaining 5 hit Enemy Nexus for 1 each -> 20 - 5 = 15 HP
+        val resolved = CombatEngine.resolveSpellStack(afterPlay)
+        assertTrue(resolved.enemyBoard.isEmpty())
+        assertEquals(15, resolved.enemyNexusHp)
+
+        // If champion was ALREADY leveled up before play, Riptide triggers only once (3 barrages)
+        val alreadyLeveledState = levelUpOnPlayState.copy(
+            leveledUpPlayerChampionIds = setOf("card_lissandra")
+        )
+        val afterAlreadyLeveledPlay = CombatEngine.playCardFromHand(alreadyLeveledState, "hc_liss")
+        assertEquals(3, afterAlreadyLeveledPlay.spellStack.size)
+    }
+
+    @Test
+    fun `luminousOrbGrantsThreeHealthAndSharpsightToBlockElusives`() {
+        val orb = CardCatalog.getRelic("R0068")
+        assertEquals("Ngọc Sáng Chói", orb.name)
+        assertEquals("+0|+3 và Tinh Mắt.", orb.description)
+
+        val adv = AdventureCatalog.getAdventure("adv_demacia_outskirts")
+        val node = adv.mapNodes.first { it.id == "d_fight_1a" }
+        val luxHand = HandCardInstance("hc_lux", CardCatalog.getCard("card_lux"), effectiveCost = 5)
+        val elusiveEnemy = UnitOnBoard("e_el", CardCatalog.getCard("card_zed"), false, 3, 2, 2, setOf(Keyword.ELUSIVE))
+        val state = CombatState(
+            encounterNode = node,
+            adventure = adv,
+            championId = "champ_lux",
+            starLevel = 1,
+            equippedRelics = listOf(orb),
+            activePowers = emptyList(),
+            mutators = emptyList(),
+            playerNexusHp = 30,
+            playerMaxHp = 30,
+            enemyNexusHp = 20,
+            enemyMaxHp = 20,
+            playerMana = 5,
+            playerMaxMana = 5,
+            playerHand = listOf(luxHand),
+            enemyBoard = listOf(elusiveEnemy),
+            phase = CombatPhase.MAIN_ACTION_PHASE,
+            priorityHolder = PriorityHolder.PLAYER
+        )
+
+        val afterSummon = CombatEngine.playCardFromHand(state, "hc_lux")
+        val lux = afterSummon.playerBoard.single()
+        assertEquals(3, lux.power)
+        assertEquals(8, lux.health) // 5 base + 3
+        assertTrue(lux.keywords.contains(Keyword.SHARPSIGHT))
+        assertTrue(lux.canBlockAttacker(elusiveEnemy))
+    }
+
+    @Test
+    fun `starGemBuffsAlliedChampionsAndReducesCostOnlyWhileInPlay`() {
+        val starGem = CardCatalog.getRelic("R0043")
+        assertEquals("Ngọc Tinh Tú", starGem.name)
+        assertEquals("Các anh hùng đồng minh được nhận +1|+1 và giảm 2 tiêu hao khi ta có trên sân.", starGem.description)
+
+        val adv = AdventureCatalog.getAdventure("adv_demacia_outskirts")
+        val node = adv.mapNodes.first { it.id == "d_fight_1a" }
+        val luxHand = HandCardInstance("hc_lux", CardCatalog.getCard("card_lux"), effectiveCost = 5)
+        val garenHand = HandCardInstance("hc_garen", CardCatalog.getCard("card_garen"), effectiveCost = 5)
+        val existingAllyChamp = UnitOnBoard("u_fiora", CardCatalog.getCard("card_fiora"), true, 6, 6, 6, setOf(Keyword.CHALLENGER))
+        val state = CombatState(
+            encounterNode = node,
+            adventure = adv,
+            championId = "champ_lux",
+            starLevel = 1,
+            equippedRelics = listOf(starGem),
+            activePowers = emptyList(),
+            mutators = emptyList(),
+            playerNexusHp = 30,
+            playerMaxHp = 30,
+            enemyNexusHp = 20,
+            enemyMaxHp = 20,
+            playerMana = 10,
+            playerMaxMana = 10,
+            playerHand = listOf(luxHand, garenHand),
+            playerBoard = listOf(existingAllyChamp),
+            phase = CombatPhase.MAIN_ACTION_PHASE,
+            priorityHolder = PriorityHolder.PLAYER
+        )
+
+        // Before Lux is on board: NO discount and NO +1|+1 aura
+        assertEquals(5, state.effectivePlayCost(luxHand))
+        assertEquals(5, state.effectivePlayCost(garenHand))
+        assertEquals(6, state.playerBoard.single().power)
+
+        // Play Lux -> now Lux is on board: all allied champions on board get +1|+1, Garen in hand costs 3
+        val afterLux = CombatEngine.playCardFromHand(state, "hc_lux").copy(priorityHolder = PriorityHolder.PLAYER)
+        val luxOnBoard = afterLux.playerBoard.first { it.template.id == "card_lux" }
+        val fioraBuffed = afterLux.playerBoard.first { it.instanceId == "u_fiora" }
+        assertEquals(4, luxOnBoard.power)
+        assertEquals(6, luxOnBoard.health)
+        assertEquals(7, fioraBuffed.power)
+        assertEquals(7, fioraBuffed.health)
+        assertEquals(3, afterLux.effectivePlayCost(afterLux.playerHand.first { it.instanceId == "hc_garen" }))
+        val inspect = com.example.ui.components.CardInspectionHelper.fromHandCard(
+            card = afterLux.playerHand.first { it.instanceId == "hc_garen" },
+            combat = afterLux
+        )
+        assertEquals(3, inspect.effectiveCost)
+        assertTrue(inspect.modifiers.any { it.title == "Ngọc Tinh Tú" && it.detail == "-2 Tiêu hao" })
+
+        // Play Garen -> enters board with +1|+1 (5|5 -> 6|6)
+        val afterGaren = CombatEngine.playCardFromHand(afterLux, "hc_garen")
+        val garenOnBoard = afterGaren.playerBoard.first { it.template.id == "card_garen" }
+        assertEquals(6, garenOnBoard.power)
+        assertEquals(6, garenOnBoard.health)
+
+        // Remove Lux from board -> Star Gem aura disappears from Fiora, Garen, and hand
+        val afterLuxDies = CombatEngine.removeUnit(afterGaren, luxOnBoard.instanceId, isEnemy = false, logs = mutableListOf())
+        val fioraAfter = afterLuxDies.playerBoard.first { it.instanceId == "u_fiora" }
+        val garenAfter = afterLuxDies.playerBoard.first { it.instanceId == garenOnBoard.instanceId }
+        assertEquals(6, fioraAfter.power)
+        assertEquals(6, fioraAfter.health)
+        assertEquals(5, garenAfter.power)
+        assertEquals(5, garenAfter.health)
     }
 }

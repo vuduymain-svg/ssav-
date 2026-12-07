@@ -1,7 +1,7 @@
 package com.example.model
 
 /**
- * Catalog of 16 Relics (13 Rare, and 3 Epic: Binh Đoàn Vệ Binh, Đệ Tử Bóng Đêm, Dinner Invitation).
+ * Catalog of 29 Relics (26 Rare, and 3 Epic: Binh Đoàn Vệ Binh, Đệ Tử Bóng Đêm, Dinner Invitation).
  * Every relic has Vietnamese localization, full gameplay implementation, and custom hexagonal artwork.
  */
 object RelicCatalog {
@@ -95,6 +95,93 @@ object RelicCatalog {
             rarity = Rarity.RARE,
             description = "Bắt Đầu Vòng Đấu: Tạo trên tay 1 bản sao Phù Du của ta.",
             createChampionSpellRoundStart = true
+        ),
+        RelicTemplate(
+            id = "R0031",
+            name = "Lưỡi Kiếm Cuồng Nộ",
+            rarity = Rarity.RARE,
+            description = "Khi ta thăng cấp, Làm Choáng tất cả kẻ địch."
+        ),
+        RelicTemplate(
+            id = "R0049",
+            name = "Mai Giáp Hóa Hư Không",
+            rarity = Rarity.RARE,
+            description = "Tiến Hóa.\nKhi tùy tùng BẤT KỲ hy sinh, ban cho ta đặc điểm của bài quân đó.",
+            grantedKeyword = Keyword.EVOLVE
+        ),
+        RelicTemplate(
+            id = "R0045",
+            name = "Mảnh Sao Biến Đổi",
+            rarity = Rarity.RARE,
+            description = "Hỗ Trợ: Hy sinh đồng minh được ta hỗ trợ và ban cho ta đặc điểm và chỉ số của đồng minh.",
+            grantedKeyword = Keyword.SUPPORT
+        ),
+        RelicTemplate(
+            id = "R0066",
+            name = "Máy Sao Chép Hóa Kỹ",
+            rarity = Rarity.RARE,
+            description = "Khi ngươi sử dụng 1 bài phép, nếu ngươi có 6+ ngọc năng lượng, sao chép hiệu ứng bài phép đó lên cùng mục tiêu."
+        ),
+        RelicTemplate(
+            id = "R0067",
+            name = "Năng Lượng Thủy Triều",
+            rarity = Rarity.RARE,
+            description = "Cưỡng Đoạt: Sử dụng Mưa Đại Bác với số lần bằng với tiêu hao của ta."
+        ),
+        RelicTemplate(
+            id = "R0068",
+            name = "Ngọc Sáng Chói",
+            rarity = Rarity.RARE,
+            description = "+0|+3 và Tinh Mắt.",
+            bonusHealth = 3,
+            grantedKeyword = Keyword.SHARPSIGHT
+        ),
+        RelicTemplate(
+            id = "R0043",
+            name = "Ngọc Tinh Tú",
+            rarity = Rarity.RARE,
+            description = "Các anh hùng đồng minh được nhận +1|+1 và giảm 2 tiêu hao khi ta có trên sân."
+        ),
+        RelicTemplate(
+            id = "R0038",
+            name = "Nhà Thông Thái Phá Thành",
+            rarity = Rarity.RARE,
+            description = "-1|-0. Xuất Trận: Ta ra đòn lên Nhà Chính của đối thủ.",
+            bonusPower = -1
+        ),
+        RelicTemplate(
+            id = "R0022",
+            name = "Pháo Mũi Tàu Dreadway",
+            rarity = Rarity.RARE,
+            description = "Khi ta được triệu hồi, tạo trên tay 2 lá Bắn Cảnh Cáo."
+        ),
+        RelicTemplate(
+            id = "R0002",
+            name = "Quyền Trượng Thiên Thần",
+            rarity = Rarity.RARE,
+            description = "Bắt Đầu Vòng Đấu: Hồi lại năng lượng bài phép.",
+            refillSpellManaRoundStart = true
+        ),
+        RelicTemplate(
+            id = "R0019",
+            name = "Thắt Lưng Cuồng Binh",
+            rarity = Rarity.RARE,
+            description = "Nếu ta nhận sát thương và sống sót, ban cho ta +2|+2."
+        ),
+        RelicTemplate(
+            id = "R0004",
+            name = "Thiên Thạch Bí Ẩn",
+            rarity = Rarity.RARE,
+            description = "Bắt Đầu Vòng Đấu: Tạo trên tay 1 lá Sao Chổi Rơi Phù Du."
+        ),
+        RelicTemplate(
+            id = "R0021",
+            name = "Thiên Thần Hộ Mệnh",
+            rarity = Rarity.RARE,
+            description = "Bắt đầu chuyến phiêu lưu với +2 lượt Hồi Sinh, +0|+2 và Bất Diệt.",
+            bonusHealth = 2,
+            grantedKeyword = Keyword.DEATHLESS,
+            adventureStartingRevivesBonus = 2
         ),
         RelicTemplate(
             id = "R0159",

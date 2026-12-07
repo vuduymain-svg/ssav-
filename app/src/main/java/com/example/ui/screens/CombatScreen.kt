@@ -3,6 +3,11 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -430,6 +435,8 @@ fun CombatScreen(
     val enemyAttackerBounds = remember { mutableStateMapOf<String, Rect>() }
     val enemyUnitBounds = remember { mutableStateMapOf<String, Rect>() }
     val playerUnitBounds = remember { mutableStateMapOf<String, Rect>() }
+    val stackEntryBounds = remember { mutableStateMapOf<String, Rect>() }
+    val lastStackCenterNorms = remember { mutableStateMapOf<String, Offset>() }
     var enemyNexusBounds by remember { mutableStateOf(Rect.Zero) }
     var playerNexusBounds by remember { mutableStateOf(Rect.Zero) }
 
@@ -456,6 +463,15 @@ fun CombatScreen(
     var prevPlayerBoardSnapshot by remember { mutableStateOf<List<UnitOnBoard>>(emptyList()) }
     var prevEnemyBoardSnapshot by remember { mutableStateOf<List<UnitOnBoard>>(emptyList()) }
 
+    fun rectCenterToNorm(rect: Rect?): Offset? {
+        if (rect == null || rect == Rect.Zero || rootSize.width <= 0 || rootSize.height <= 0) return null
+        val localCenter = rect.center - rootOrigin
+        return Offset(
+            x = (localCenter.x / rootSize.width.toFloat()).coerceIn(0.05f, 0.95f),
+            y = (localCenter.y / rootSize.height.toFloat()).coerceIn(0.05f, 0.95f)
+        )
+    }
+
     fun resolveSingleTargetNorm(rawId: String): Offset? {
         if (rootSize.width <= 0 || rootSize.height <= 0) return null
         val rect = when (rawId) {
@@ -463,11 +479,7 @@ fun CombatScreen(
             "PLAYER_NEXUS" -> playerNexusBounds.takeIf { it != Rect.Zero }
             else -> enemyUnitBounds[rawId] ?: playerUnitBounds[rawId]
         } ?: return null
-        val localCenter = rect.center - rootOrigin
-        return Offset(
-            x = (localCenter.x / rootSize.width.toFloat()).coerceIn(0.05f, 0.95f),
-            y = (localCenter.y / rootSize.height.toFloat()).coerceIn(0.05f, 0.95f)
-        )
+        return rectCenterToNorm(rect)
     }
 
     fun resolveTargetNorms(card: CardTemplate, targetUnitId: String?): Pair<Offset?, List<Offset>> {
@@ -599,13 +611,16 @@ fun CombatScreen(
                 )
             } else {
                 val (primaryNorm, extraNorms) = resolveTargetNorms(entry.card, entry.targetUnitId)
+                val stackOriginNorm = lastStackCenterNorms.remove(entry.id)
+                    ?: rectCenterToNorm(stackEntryBounds[entry.id])
                 newEvents += SpellSkillVfxEvent(
                     id = "vfx_${vfxSeq}_${entry.card.id}",
                     card = entry.card,
                     sourceIsPlayer = entry.sourceIsPlayer,
                     targetCenterNorm = primaryNorm,
                     extraTargetNorms = extraNorms,
-                    isSkill = entry.card.spellSpeed == SpellSpeed.SKILL
+                    isSkill = entry.card.spellSpeed == SpellSpeed.SKILL,
+                    casterCenterNorm = stackOriginNorm
                 )
             }
         }
@@ -691,12 +706,34 @@ fun CombatScreen(
             }
 
         if (newEvents.isNotEmpty()) {
-            activeSpellVfx.addAll(newEvents)
-            while (activeSpellVfx.size > 3) {
+            // Merge rapid identical multi-cast bursts (e.g. 6x Cannon Barrage on same target) into staggered burst shots
+            val groupedEvents = mutableListOf<SpellSkillVfxEvent>()
+            newEvents.forEach { ev ->
+                val matchIdx = groupedEvents.indexOfLast { prev ->
+                    prev.card.id == ev.card.id &&
+                        prev.sourceIsPlayer == ev.sourceIsPlayer &&
+                        prev.targetCenterNorm == ev.targetCenterNorm &&
+                        prev.extraTargetNorms == ev.extraTargetNorms &&
+                        ev.card.effectType != CardEffectType.VLADIMIR_ATTACK_SKILL
+                }
+                if (matchIdx >= 0) {
+                    val prev = groupedEvents[matchIdx]
+                    groupedEvents[matchIdx] = prev.copy(repeatCount = (prev.repeatCount + ev.repeatCount).coerceAtMost(6))
+                } else {
+                    groupedEvents += ev
+                }
+            }
+            activeSpellVfx.addAll(groupedEvents)
+            while (activeSpellVfx.size > 4) {
                 activeSpellVfx.removeAt(0)
             }
         }
 
+        combat.spellStack.forEach { entry ->
+            rectCenterToNorm(stackEntryBounds[entry.id])?.let { norm ->
+                lastStackCenterNorms[entry.id] = norm
+            }
+        }
         combat.playerBoard.forEach { knownUnitNames[it.instanceId] = it.template.name }
         combat.enemyBoard.forEach { knownUnitNames[it.instanceId] = it.template.name }
         prevSpellStackSnapshot = combat.spellStack
@@ -1746,6 +1783,7 @@ fun CombatScreen(
                 onEnemyUnitClick = onEnemyUnitClick,
                 onUnitLongClick = { inspectedUnit = it },
                 onInspectStackEntry = { inspectedStackEntry = it },
+                onStackEntryBoundsChanged = { id, rect -> stackEntryBounds[id] = rect },
                 onBenchUnitDragStart = { unit, ptr ->
                     inspectedHandCard = null
                     activeDrag = ActiveDragState.BenchUnitDrag(unit, ptr)
@@ -1836,6 +1874,7 @@ fun CombatScreen(
                     .testTag("vlad_skill_preview_tethers")
             ) {
                 val archLiftPx = 22.dp.toPx()
+                val arrowSizePx = 7.dp.toPx()
                 val path = Path()
                 vladimirPreviewLinks.forEach { (sourceId, targetId) ->
                     val sourceRect = playerUnitBounds[sourceId] ?: enemyUnitBounds[sourceId] ?: return@forEach
@@ -1851,13 +1890,13 @@ fun CombatScreen(
                     path.quadraticTo(mid.x, mid.y, end.x, end.y)
                     drawPath(
                         path = path,
-                        color = Color(0x66EF4444),
-                        style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round)
+                        color = Color(0x4DEF4444),
+                        style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
                     )
                     drawPath(
                         path = path,
                         color = Color(0xFFFCA5A5),
-                        style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                        style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
                     )
                     val curveMid = Offset(
                         x = 0.25f * start.x + 0.5f * mid.x + 0.25f * end.x,
@@ -1865,19 +1904,342 @@ fun CombatScreen(
                     )
                     drawCircle(
                         color = Color(0xFFDC2626),
-                        radius = 5.5.dp.toPx(),
+                        radius = 4.5.dp.toPx(),
                         center = curveMid
                     )
                     drawCircle(
                         color = Color(0xFFFEE2E2),
-                        radius = 2.8.dp.toPx(),
+                        radius = 2.2.dp.toPx(),
                         center = curveMid
                     )
+                    val tVec = end - mid
+                    val tLen = kotlin.math.hypot(tVec.x, tVec.y).coerceAtLeast(1f)
+                    val ux = tVec.x / tLen
+                    val uy = tVec.y / tLen
+                    val px = -uy
+                    val py = ux
+                    val tip = end
+                    val base = Offset(tip.x - ux * arrowSizePx, tip.y - uy * arrowSizePx)
+                    path.reset()
+                    path.moveTo(base.x + px * (arrowSizePx * 0.65f), base.y + py * (arrowSizePx * 0.65f))
+                    path.lineTo(tip.x, tip.y)
+                    path.lineTo(base.x - px * (arrowSizePx * 0.65f), base.y - py * (arrowSizePx * 0.65f))
+                    drawPath(
+                        path = path,
+                        color = Color(0xFFFCA5A5),
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+            }
+        }
+
+        LaunchedEffect(combat.spellStack) {
+            val activeIds = combat.spellStack.map { it.id }.toSet()
+            stackEntryBounds.keys.toList().forEach { key ->
+                if (key !in activeIds && !key.startsWith("preview_")) {
+                    stackEntryBounds.remove(key)
+                }
+            }
+            if (combat.spellStack.isEmpty()) {
+                stackEntryBounds.clear()
+            }
+        }
+
+        data class SpellTargetBeamSpec(
+            val srcRect: Rect,
+            val dstRect: Rect,
+            val sourceIsPlayer: Boolean,
+            val cardId: String,
+            val effectType: CardEffectType,
+            val targetKey: String,
+            val indexOnTarget: Int,
+            val countOnTarget: Int
+        )
+
+        val spellTargetBeams = remember(
+            combat.spellStack,
+            combat.playerBoard,
+            combat.enemyBoard,
+            enemyNexusBounds,
+            playerNexusBounds,
+            stackEntryBounds.toMap(),
+            enemyUnitBounds.toMap(),
+            enemyAttackerBounds.toMap(),
+            playerUnitBounds.toMap()
+        ) {
+            if (combat.spellStack.isEmpty()) {
+                emptyList()
+            } else {
+                val liveEnemyIds = combat.enemyBoard.filter { it.template.type != CardType.LANDMARK }.map { it.instanceId }.toSet()
+                val livePlayerIds = combat.playerBoard.filter { it.template.type != CardType.LANDMARK }.map { it.instanceId }.toSet()
+                fun unitRect(id: String): Rect? = when {
+                    id in liveEnemyIds -> (enemyUnitBounds[id] ?: enemyAttackerBounds[id])?.takeIf { it != Rect.Zero }
+                    id in livePlayerIds -> playerUnitBounds[id]?.takeIf { it != Rect.Zero }
+                    else -> null
+                }
+                fun oppNexusPair(sourceIsPlayer: Boolean): Pair<String, Rect>? {
+                    val key = if (sourceIsPlayer) "ENEMY_NEXUS" else "PLAYER_NEXUS"
+                    val rect = (if (sourceIsPlayer) enemyNexusBounds else playerNexusBounds).takeIf { it != Rect.Zero }
+                    return rect?.let { key to it }
+                }
+
+                val rawPairs = buildList {
+                    combat.spellStack.forEach { entry ->
+                        val srcRect = stackEntryBounds[entry.id]?.takeIf { it != Rect.Zero } ?: return@forEach
+                        val targets: List<Pair<String, Rect>> = when (entry.card.effectType) {
+                            CardEffectType.CANNON_BARRAGE_SKILL -> {
+                                val tid = entry.targetUnitId?.trim()
+                                val unitHit = if (tid != null && tid != "ENEMY_NEXUS" && tid != "PLAYER_NEXUS" && tid != "NEXUS") {
+                                    unitRect(tid)?.let { tid to it }
+                                } else null
+                                listOfNotNull(unitHit ?: oppNexusPair(entry.sourceIsPlayer))
+                            }
+                            CardEffectType.GLACIAL_STORM_SKILL -> {
+                                val oppIds = if (entry.sourceIsPlayer) liveEnemyIds else livePlayerIds
+                                oppIds.mapNotNull { id -> unitRect(id)?.let { id to it } } + listOfNotNull(oppNexusPair(entry.sourceIsPlayer))
+                            }
+                            CardEffectType.SKITTERING_RECLUSE_SKILL,
+                            CardEffectType.BURIED_IN_ICE -> {
+                                val oppIds = if (entry.sourceIsPlayer) liveEnemyIds else livePlayerIds
+                                oppIds.mapNotNull { id -> unitRect(id)?.let { id to it } }
+                            }
+                            CardEffectType.ICE_SHARD_DAMAGE -> {
+                                (liveEnemyIds + livePlayerIds).mapNotNull { id -> unitRect(id)?.let { id to it } } +
+                                    listOfNotNull(
+                                        enemyNexusBounds.takeIf { it != Rect.Zero }?.let { "ENEMY_NEXUS" to it },
+                                        playerNexusBounds.takeIf { it != Rect.Zero }?.let { "PLAYER_NEXUS" to it }
+                                    )
+                            }
+                            CardEffectType.WINGS_OF_CRYOPHOENIX -> {
+                                val nonChampIds = (combat.enemyBoard + combat.playerBoard)
+                                    .filter { it.template.type != CardType.LANDMARK && !it.template.isChampion }
+                                    .map { it.instanceId }
+                                nonChampIds.mapNotNull { id -> unitRect(id)?.let { id to it } }
+                            }
+                            CardEffectType.VLADIMIR_ATTACK_SKILL -> {
+                                listOfNotNull(oppNexusPair(entry.sourceIsPlayer))
+                            }
+                            CardEffectType.VLADIMIR_CRIMSON_PACT -> {
+                                val enemyPart = entry.targetUnitId?.split("|")?.lastOrNull()?.trim()
+                                listOfNotNull(enemyPart?.let { id -> unitRect(id)?.let { id to it } })
+                            }
+                            else -> {
+                                val raw = entry.targetUnitId
+                                if (raw.isNullOrBlank()) {
+                                    if (entry.card.targeting.scope == EffectScope.ENEMY_NEXUS ||
+                                        entry.card.effectType == CardEffectType.DEAL_DAMAGE_NEXUS ||
+                                        entry.card.effectType == CardEffectType.FINAL_SPARK_DAMAGE
+                                    ) {
+                                        listOfNotNull(oppNexusPair(entry.sourceIsPlayer))
+                                    } else emptyList()
+                                } else {
+                                    raw.split("|", ",").map { it.trim() }.filter {
+                                        it.isNotBlank() &&
+                                            it != "card_thuong_vu_huyet_sac" &&
+                                            it != "card_ho_mau" &&
+                                            it != "card_thuy_trieu_mau"
+                                    }.mapNotNull { token ->
+                                        when (token) {
+                                            "ENEMY_NEXUS", "NEXUS" -> enemyNexusBounds.takeIf { it != Rect.Zero }?.let { "ENEMY_NEXUS" to it }
+                                            "PLAYER_NEXUS" -> playerNexusBounds.takeIf { it != Rect.Zero }?.let { "PLAYER_NEXUS" to it }
+                                            else -> unitRect(token)?.let { token to it }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        targets.distinctBy { it.first }.forEach { (targetKey, dstRect) ->
+                            add(Triple(entry, targetKey, dstRect) to srcRect)
+                        }
+                    }
+                }
+                val countsByTarget = rawPairs.groupingBy { it.first.second }.eachCount()
+                val seenByTarget = mutableMapOf<String, Int>()
+                rawPairs.map { (triple, srcRect) ->
+                    val (entry, targetKey, dstRect) = triple
+                    val idx = seenByTarget[targetKey] ?: 0
+                    seenByTarget[targetKey] = idx + 1
+                    SpellTargetBeamSpec(
+                        srcRect = srcRect,
+                        dstRect = dstRect,
+                        sourceIsPlayer = entry.sourceIsPlayer,
+                        cardId = entry.card.id,
+                        effectType = entry.card.effectType,
+                        targetKey = targetKey,
+                        indexOnTarget = idx,
+                        countOnTarget = countsByTarget[targetKey] ?: 1
+                    )
+                }
+            }
+        }
+
+        if (spellTargetBeams.isNotEmpty()) {
+            val beamAnim = rememberInfiniteTransition(label = "spell_target_beam_flow")
+            val flowPhase = beamAnim.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1200, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "spell_beam_pulse"
+            )
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(20.5f)
+                    .testTag("spell_stack_target_tethers")
+            ) {
+                val path = Path()
+                val phase = flowPhase.value
+                val arrowSizePx = 7.5.dp.toPx()
+                val edgePadPx = 3.dp.toPx()
+                spellTargetBeams.forEach { beam ->
+                    val srcRect = beam.srcRect
+                    val dstRect = beam.dstRect
+                    val srcCenter = srcRect.center - rootOrigin
+                    val dstCenter = dstRect.center - rootOrigin
+                    val dx = dstCenter.x - srcCenter.x
+                    val dyTotal = dstCenter.y - srcCenter.y
+                    val mostlyHorizontal = abs(dyTotal) < srcRect.height * 0.55f
+
+                    val fanRatio = if (beam.countOnTarget <= 1) {
+                        0f
+                    } else {
+                        (beam.indexOnTarget - (beam.countOnTarget - 1) / 2f) /
+                            ((beam.countOnTarget - 1) / 2f).coerceAtLeast(1f)
+                    }
+
+                    val start = if (mostlyHorizontal) {
+                        Offset(
+                            x = if (dx < 0f) srcRect.left - rootOrigin.x + edgePadPx else srcRect.right - rootOrigin.x - edgePadPx,
+                            y = srcCenter.y
+                        )
+                    } else {
+                        Offset(
+                            x = srcCenter.x,
+                            y = if (dyTotal < 0f) srcRect.top - rootOrigin.y + edgePadPx else srcRect.bottom - rootOrigin.y - edgePadPx
+                        )
+                    }
+                    val end = if (mostlyHorizontal) {
+                        val maxFanY = minOf(dstRect.height * 0.34f, 18.dp.toPx())
+                        Offset(
+                            x = if (dx < 0f) dstRect.right - rootOrigin.x + edgePadPx else dstRect.left - rootOrigin.x - edgePadPx,
+                            y = dstCenter.y + fanRatio * maxFanY
+                        )
+                    } else {
+                        val maxFanX = minOf(dstRect.width * 0.36f, 24.dp.toPx())
+                        Offset(
+                            x = dstCenter.x + fanRatio * maxFanX,
+                            y = if (dyTotal < 0f) dstRect.bottom - rootOrigin.y + edgePadPx else dstRect.top - rootOrigin.y - edgePadPx
+                        )
+                    }
+
+                    val cp1: Offset
+                    val cp2: Offset
+                    if (mostlyHorizontal) {
+                        val spanX = end.x - start.x
+                        val archLift = -24.dp.toPx() + fanRatio * 10.dp.toPx()
+                        cp1 = Offset(start.x + spanX * 0.36f, start.y + archLift)
+                        cp2 = Offset(end.x - spanX * 0.34f, end.y + archLift * 0.55f)
+                    } else {
+                        val spanY = end.y - start.y
+                        val fanSpread = fanRatio * 18.dp.toPx()
+                        cp1 = Offset(start.x, start.y + spanY * 0.52f)
+                        cp2 = Offset(end.x + fanSpread * 0.35f, end.y - spanY * 0.44f)
+                    }
+
+                    path.reset()
+                    path.moveTo(start.x, start.y)
+                    path.cubicTo(cp1.x, cp1.y, cp2.x, cp2.y, end.x, end.y)
+
+                    val isAmberSpell = beam.effectType == CardEffectType.CANNON_BARRAGE_SKILL ||
+                        beam.effectType == CardEffectType.FINAL_SPARK_DAMAGE ||
+                        beam.cardId == "card_super_mega_rocket"
+                    val isCrimsonSpell = !beam.sourceIsPlayer ||
+                        beam.effectType == CardEffectType.VLADIMIR_ATTACK_SKILL ||
+                        beam.effectType == CardEffectType.VLADIMIR_CRIMSON_PACT ||
+                        beam.effectType == CardEffectType.NO_MAU_TRA_MAU ||
+                        beam.effectType == CardEffectType.THUY_TRIEU_MAU
+                    val auraOuterColor = when {
+                        isCrimsonSpell -> Color(0xFFEF4444)
+                        isAmberSpell -> Color(0xFFF59E0B)
+                        else -> Color(0xFF0EA5E9)
+                    }
+                    val ribbonColor = when {
+                        isCrimsonSpell -> Color(0xFFF87171)
+                        isAmberSpell -> Color(0xFFFBBF24)
+                        else -> Color(0xFF38BDF8)
+                    }
+                    val coreColor = when {
+                        isCrimsonSpell -> Color(0xFFFEE2E2)
+                        isAmberSpell -> Color(0xFFFEF3C7)
+                        else -> Color(0xFFE0F7FF)
+                    }
+
+                    // 1. Sleek outer aura (low alpha so multi-beams stay distinct & readable)
+                    drawPath(
+                        path = path,
+                        color = auraOuterColor.copy(alpha = 0.18f),
+                        style = Stroke(width = 8.5.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    // 2. Saturated thematic ribbon
+                    drawPath(
+                        path = path,
+                        brush = Brush.linearGradient(
+                            colors = listOf(ribbonColor.copy(alpha = 0.78f), auraOuterColor.copy(alpha = 0.92f)),
+                            start = start,
+                            end = end
+                        ),
+                        style = Stroke(width = 3.8.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    // 3. Crisp bright energy core
+                    drawPath(
+                        path = path,
+                        color = coreColor.copy(alpha = 0.92f),
+                        style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
+                    )
+
+                    // 4. Travelling directional pulse comet from spell -> target
+                    val t = phase
+                    val u = 1f - t
+                    val orb = Offset(
+                        x = u * u * u * start.x + 3f * u * u * t * cp1.x + 3f * u * t * t * cp2.x + t * t * t * end.x,
+                        y = u * u * u * start.y + 3f * u * u * t * cp1.y + 3f * u * t * t * cp2.y + t * t * t * end.y
+                    )
                     drawCircle(
-                        color = Color(0xFFEF4444),
-                        radius = 6.dp.toPx(),
+                        color = ribbonColor.copy(alpha = 0.42f),
+                        radius = 5.5.dp.toPx(),
+                        center = orb
+                    )
+                    drawCircle(
+                        color = coreColor,
+                        radius = 2.6.dp.toPx(),
+                        center = orb
+                    )
+
+                    // 5. Directional arrowhead & hollow target lock ring at destination edge
+                    val dirVec = end - cp2
+                    val dirLen = kotlin.math.hypot(dirVec.x, dirVec.y).coerceAtLeast(1f)
+                    val ux = dirVec.x / dirLen
+                    val uy = dirVec.y / dirLen
+                    val px = -uy
+                    val py = ux
+                    val base = Offset(end.x - ux * arrowSizePx, end.y - uy * arrowSizePx)
+                    path.reset()
+                    path.moveTo(base.x + px * (arrowSizePx * 0.62f), base.y + py * (arrowSizePx * 0.62f))
+                    path.lineTo(end.x, end.y)
+                    path.lineTo(base.x - px * (arrowSizePx * 0.62f), base.y - py * (arrowSizePx * 0.62f))
+                    drawPath(
+                        path = path,
+                        color = coreColor.copy(alpha = 0.95f),
+                        style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    drawCircle(
+                        color = ribbonColor.copy(alpha = 0.85f),
+                        radius = 4.6.dp.toPx(),
                         center = end,
-                        style = Stroke(width = 2.dp.toPx())
+                        style = Stroke(width = 1.6.dp.toPx())
                     )
                 }
             }

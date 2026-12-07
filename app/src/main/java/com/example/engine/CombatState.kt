@@ -308,7 +308,7 @@ data class CombatState(
         }
         if (card.template.isChampion) {
             cost -= playerChampionCostReductionEverywhere
-            val starGemCount = equippedRelics.count { it.id == "R0043" }
+            val starGemCount = activeStarGemStacks()
             if (starGemCount > 0) cost -= 2 * starGemCount
             val discipleCount = equippedRelics.count { it.id == "R0060" }
             if (discipleCount > 0) {
@@ -333,6 +333,14 @@ data class CombatState(
             cost = 0
         }
         return cost
+    }
+
+    fun activeStarGemStacks(): Int {
+        val copies = equippedRelics.count { it.id == "R0043" }
+        if (copies == 0) return 0
+        val mainChampCardId = "card_${championId.removePrefix("champ_")}"
+        val mainChampsOnBoard = playerBoard.count { it.template.id == mainChampCardId && !it.isSilenced }
+        return copies * mainChampsOnBoard
     }
 
     fun isTitanicInHand(card: HandCardInstance, preSigilCost: Int? = null): Boolean {

@@ -179,12 +179,9 @@ internal fun summonPlayerUnit(
         health += s.playerViegoStatBonus
     }
     if (tmpl.isChampion) {
-        power += s.equippedRelics.sumOf { it.bonusPower }
+        power = maxOf(0, power + s.equippedRelics.sumOf { it.bonusPower })
         health += s.equippedRelics.sumOf { it.bonusHealth }
         s.equippedRelics.flatMap { it.allGrantedKeywords }.forEach { keywords = keywords + it }
-        val starGemCount = s.equippedRelics.count { it.id == "R0043" }
-        power += starGemCount
-        health += starGemCount
     } else if (tmpl.isDragon && s.equippedRelics.any { it.id == "R0080" }) {
         power += 1; health += 1
     }
@@ -382,6 +379,7 @@ internal fun summonPlayerUnit(
 
     s = PowerResolver.onPostAllySummonEffects(s, unitId, unit, isAllyUnit, logs, activeRng)
     s = RoundEngine.refreshEvolveAndSeenKeywords(s, logs)
+    s = RoundEngine.refreshStarGemBoardAura(s)
 
     val blackCleaverCount = card.attachedItems.count { it.doubleStatsOnSummon }
     if (blackCleaverCount > 0) {
@@ -1034,6 +1032,27 @@ internal fun triggerChampionOnSummonRelics(
             }
             s = s.copy(playerDrawPile = updatedDeck)
             logs.add("Băng Cầu (${tmpl.name}): Ban vật phẩm Sử Thi cho ${pickedIndices.size} lá bài ngẫu nhiên trong bộ bài!")
+        }
+    }
+    val dreadwayCount = s.equippedRelics.count { it.id == "R0022" }
+    if (dreadwayCount > 0) {
+        CardCatalog.findCardOrNull("card_warning_shot")?.let { warningTmpl ->
+            var createdCount = 0
+            repeat(dreadwayCount * 2) {
+                if (s.playerHand.size < 10) {
+                    s = s.copy(
+                        playerHand = s.playerHand + RoundEngine.createHandInstance(
+                            template = warningTmpl,
+                            isFleeting = false,
+                            isCreated = true
+                        )
+                    )
+                    createdCount++
+                }
+            }
+            if (createdCount > 0) {
+                logs.add("Pháo Mũi Tàu Dreadway (${tmpl.name}): Tạo $createdCount lá ${warningTmpl.name} trên tay!")
+            }
         }
     }
 

@@ -1426,6 +1426,19 @@ fun relicArtworkRes(relicId: String): Int? = when (relicId) {
     "R0040" -> R.drawable.relic_guom_truy_tung
     "R0011" -> R.drawable.relic_huy_hieu_ke_lua_dao
     "R0020" -> R.drawable.relic_ke_doi_pho_dai_tuong
+    "R0031" -> R.drawable.relic_luoi_kiem_cuong_no
+    "R0049" -> R.drawable.relic_mai_giap_hoa_hu_khong
+    "R0045" -> R.drawable.relic_manh_sao_bien_doi
+    "R0066" -> R.drawable.relic_may_sao_chep_hoa_ky
+    "R0067" -> R.drawable.relic_nang_luong_thuy_trieu
+    "R0068" -> R.drawable.relic_ngoc_sang_choi
+    "R0043" -> R.drawable.relic_ngoc_tinh_tu
+    "R0038" -> R.drawable.relic_nha_thong_thai_pha_thanh
+    "R0022" -> R.drawable.relic_phao_mui_tau_dreadway
+    "R0002" -> R.drawable.relic_quyen_truong_thien_than
+    "R0019" -> R.drawable.relic_that_lung_cuong_binh
+    "R0004" -> R.drawable.relic_thien_thach_bi_an
+    "R0021" -> R.drawable.relic_thien_than_ho_menh
     else -> null
 }
 

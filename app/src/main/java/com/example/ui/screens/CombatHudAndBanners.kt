@@ -529,15 +529,15 @@ internal fun BoxScope.CenterTurnPhaseBannerOverlay(
 
     LaunchedEffect(centerBannerSeq) {
         if (centerBannerLabel != null) {
-            kotlinx.coroutines.delay(1350L)
+            kotlinx.coroutines.delay(1050L)
             centerBannerLabel = null
         }
     }
 
     AnimatedVisibility(
         visible = centerBannerLabel != null,
-        enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.86f, animationSpec = tween(180)),
-        exit = fadeOut(tween(240)) + scaleOut(targetScale = 0.94f, animationSpec = tween(220)),
+        enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.88f, animationSpec = tween(160)),
+        exit = fadeOut(tween(220)) + scaleOut(targetScale = 0.95f, animationSpec = tween(200)),
         modifier = Modifier
             .align(Alignment.Center)
             .zIndex(72f)
@@ -546,9 +546,9 @@ internal fun BoxScope.CenterTurnPhaseBannerOverlay(
         Box(
             modifier = Modifier
                 .testTag("center_turn_phase_banner")
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xF20B1322))
-                .border(2.2.dp, accent, RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xE80A1220))
+                .border(1.8.dp, accent, RoundedCornerShape(14.dp))
         ) {
             Column(
                 modifier = Modifier
@@ -556,22 +556,22 @@ internal fun BoxScope.CenterTurnPhaseBannerOverlay(
                         Brush.horizontalGradient(
                             listOf(
                                 Color.Transparent,
-                                accent.copy(alpha = 0.26f),
+                                accent.copy(alpha = 0.20f),
                                 Color.Transparent
                             )
                         )
                     )
-                    .padding(horizontal = 32.dp, vertical = 10.dp),
+                    .padding(horizontal = 26.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     text = centerBannerLabel.orEmpty(),
                     style = fantasyHeadingStyle(
-                        fontSize = 19.sp,
+                        fontSize = 17.5.sp,
                         color = if (centerBannerIsPlayer) HextechGoldBright else ParchmentWhite
                     ),
-                    letterSpacing = 1.6.sp
+                    letterSpacing = 1.4.sp
                 )
                 centerBannerSubtitle?.let { sub ->
                     Text(

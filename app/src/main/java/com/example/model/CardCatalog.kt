@@ -1543,6 +1543,32 @@ object CardCatalog {
             isCollectibleReward = false
         ),
         CardTemplate(
+            id = "card_warning_shot", name = "Bắn Cảnh Cáo", region = Region.BILGEWATER, type = CardType.SPELL,
+            cost = 0, spellSpeed = SpellSpeed.BURST, keywords = emptySet(),
+            description = "Siêu Tốc. Gây 1 sát thương lên Nhà Chính của đối thủ.",
+            effectType = CardEffectType.DEAL_DAMAGE_NEXUS, effectValue = 1,
+            targeting = CardTargetingSpec(
+                targetType = TargetType.NEXUS,
+                targetSide = TargetSide.ENEMY,
+                targetCount = 0,
+                scope = EffectScope.ENEMY_NEXUS
+            ),
+            isCollectibleReward = false, rarity = Rarity.COMMON
+        ),
+        CardTemplate(
+            id = "card_falling_comet", name = "Sao Chổi Rơi", region = Region.TARGON, type = CardType.SPELL,
+            cost = 6, spellSpeed = SpellSpeed.SLOW, keywords = emptySet(),
+            description = "Chậm. Hủy Diệt 1 bài quân hoặc Địa Danh.",
+            effectType = CardEffectType.FALLING_COMET_OBLITERATE, effectValue = 1,
+            targeting = CardTargetingSpec(
+                targetType = TargetType.UNIT,
+                targetSide = TargetSide.ANY,
+                targetCount = 1,
+                scope = EffectScope.SINGLE_TARGET
+            ),
+            subtype = "CELESTIAL", isCollectibleReward = false
+        ),
+        CardTemplate(
             id = "card_tail_of_the_dragon", name = "Đuôi Rồng", region = Region.IONIA, type = CardType.UNIT,
             cost = 3, basePower = 3, baseHealth = 2, keywords = setOf(Keyword.ATTUNE),
             description = "Điều Hòa. Được triệu hồi từ Bàn Tay Sấm Sét.",
@@ -1564,6 +1590,19 @@ object CardCatalog {
                 targetSide = TargetSide.ENEMY,
                 targetCount = 0,
                 scope = EffectScope.ALL_ENEMIES
+            ),
+            isCollectibleReward = false
+        ),
+        CardTemplate(
+            id = "skill_cannon_barrage", name = "Mưa Đại Bác", region = Region.BILGEWATER, type = CardType.SPELL,
+            cost = 0, spellSpeed = SpellSpeed.SKILL, keywords = emptySet(),
+            description = "Kỹ Năng: Gây 2 sát thương lên 1 kẻ địch ngẫu nhiên. Nếu không còn kẻ địch đó, gây 1 sát thương lên Nhà Chính của đối thủ.",
+            effectType = CardEffectType.CANNON_BARRAGE_SKILL, effectValue = 2,
+            targeting = CardTargetingSpec(
+                targetType = TargetType.NONE,
+                targetSide = TargetSide.ENEMY,
+                targetCount = 0,
+                scope = EffectScope.RANDOM_UNIT
             ),
             isCollectibleReward = false
         ),

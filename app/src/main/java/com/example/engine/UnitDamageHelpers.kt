@@ -323,14 +323,21 @@ internal fun damageUnitWithResult(
             updatedMaxHp += 3
             logs.add("Quyền Năng Băng Tộc (6★): ${target.template.name} sống sót qua sát thương và nhận vĩnh viễn +3|+3!")
         }
-        if (!isEnemy && survivedRealDamage && target.template.isChampion) {
+        if (!isEnemy && survivedRealDamage && target.template.isChampion && !target.isSilenced) {
             val buckleCount = state.equippedRelics.count { it.id == "R0019" }
             if (buckleCount > 0) {
                 val buff = 2 * buckleCount
                 newPow += buff
                 finalHp += buff
                 updatedMaxHp += buff
-                logs.add("The Berserker's Buckle: ${target.template.name} nhận +$buff|+$buff!")
+                repeat(buckleCount) {
+                    nextModifierNotes = nextModifierNotes + com.example.model.CardModifierEntry(
+                        source = "Thắt Lưng Cuồng Binh",
+                        powerDelta = 2,
+                        healthDelta = 2
+                    )
+                }
+                logs.add("Thắt Lưng Cuồng Binh: ${target.template.name} nhận +$buff|+$buff!")
             }
             val plateCount = state.equippedRelics.count { it.id == "R0159" }
             if (plateCount > 0) {

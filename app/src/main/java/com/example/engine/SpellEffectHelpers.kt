@@ -2473,6 +2473,64 @@ private fun resolveSpellEffectVladimirAndZed(
                 }
             }
         }
+        CardEffectType.FALLING_COMET_OBLITERATE -> {
+            val targetPair: Pair<UnitOnBoard, Boolean>? = if (targetUnitId != null) {
+                s.enemyBoard.find { it.instanceId == targetUnitId }?.let { it to true }
+                    ?: s.playerBoard.find { it.instanceId == targetUnitId }?.let { it to false }
+            } else {
+                val oppBoard = if (sourceIsPlayer) s.enemyBoard else s.playerBoard
+                val ownBoard = if (sourceIsPlayer) s.playerBoard else s.enemyBoard
+                (oppBoard.filter { it.template.type != CardType.LANDMARK }.maxByOrNull { it.effectivePower + it.health }
+                    ?: oppBoard.firstOrNull())?.let { it to sourceIsPlayer }
+                    ?: (ownBoard.filter { it.template.type != CardType.LANDMARK }.maxByOrNull { it.effectivePower + it.health }
+                        ?: ownBoard.firstOrNull())?.let { it to !sourceIsPlayer }
+            }
+            if (targetPair == null) {
+                if (targetUnitId != null) logs.add("${card.name} bị mất mục tiêu nên vô hiệu!")
+            } else {
+                val (target, targetIsEnemy) = targetPair
+                val fromAlly = (targetIsEnemy && !sourceIsPlayer) || (!targetIsEnemy && sourceIsPlayer)
+                s = CombatResolutionEngine.obliterateUnit(
+                    state = s,
+                    unitId = target.instanceId,
+                    isEnemy = targetIsEnemy,
+                    isSpell = true,
+                    fromAllyEffect = fromAlly,
+                    logs = logs,
+                    allowLandmark = true
+                )
+            }
+        }
+        CardEffectType.CANNON_BARRAGE_SKILL -> {
+            val oppBoard = if (sourceIsPlayer) s.enemyBoard else s.playerBoard
+            val targetUnit = when {
+                targetUnitId == "ENEMY_NEXUS" || targetUnitId == "PLAYER_NEXUS" || targetUnitId == "NEXUS" -> null
+                targetUnitId != null -> oppBoard.find { it.instanceId == targetUnitId && it.template.type != CardType.LANDMARK }
+                else -> oppBoard.filter { it.template.type != CardType.LANDMARK }.randomOrNull(activeRng)
+            }
+            if (targetUnit != null) {
+                s = CombatResolutionEngine.damageUnit(
+                    state = s,
+                    unitId = targetUnit.instanceId,
+                    isEnemy = sourceIsPlayer,
+                    damage = dmg,
+                    isSpell = true,
+                    fromAllyEffect = false,
+                    logs = logs,
+                    rng = activeRng
+                )
+                logs.add("${card.name} bắn $dmg sát thương lên ${targetUnit.template.name}!")
+            } else {
+                val fallbackNexusDmg = calculateFinalDamage(1, card, s, sourceIsPlayer, bonusDmg)
+                if (sourceIsPlayer) {
+                    s = CombatResolutionEngine.dealDamageToEnemyNexus(s, fallbackNexusDmg, logs)
+                    logs.add("${card.name} bắn $fallbackNexusDmg sát thương lên Nhà Chính địch!")
+                } else {
+                    s = CombatResolutionEngine.dealDamageToPlayerNexus(s, fallbackNexusDmg, logs)
+                    logs.add("${card.name} của địch bắn $fallbackNexusDmg sát thương lên Nhà Chính của bạn!")
+                }
+            }
+        }
         else -> return null
     }
     return s

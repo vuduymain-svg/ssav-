@@ -1275,19 +1275,31 @@ internal object CombatResolutionEngine {
                 val liveSup = s.playerBoard.find { it.instanceId == supporter.instanceId }
                 val liveTarget = s.playerBoard.find { it.instanceId == rightId }
                 if (liveSup != null && liveTarget != null) {
-                    val absorbedKws = liveTarget.keywords.filter { it.isSharablePositive }.toSet()
+                    val absorbedKws = buildSet {
+                        liveTarget.keywords.filter { it.isSharablePositive }.forEach { add(it) }
+                        if (liveTarget.hasBarrier) add(Keyword.BARRIER)
+                        if (liveTarget.hasSpellShield) add(Keyword.SPELLSHIELD)
+                        if (liveTarget.hasDeathless) add(Keyword.DEATHLESS)
+                    }
+                    val absorbedImpact = if (Keyword.IMPACT in absorbedKws) maxOf(1, liveTarget.impactStacks) else 0
+                    val absorbedSpirit = if (Keyword.SPIRIT in absorbedKws) maxOf(1, liveTarget.spiritStacks) else 0
                     s = s.copy(playerBoard = s.playerBoard.map { u ->
                         if (u.instanceId == liveSup.instanceId) {
                             u.copy(
                                 power = u.power + liveTarget.effectivePower,
                                 health = u.health + liveTarget.health,
                                 maxHealth = u.maxHealth + liveTarget.maxHealth,
-                                keywords = u.keywords + absorbedKws
+                                keywords = u.keywords + absorbedKws,
+                                impactStacks = u.impactStacks + absorbedImpact,
+                                spiritStacks = u.spiritStacks + absorbedSpirit,
+                                hasBarrier = u.hasBarrier || Keyword.BARRIER in absorbedKws,
+                                hasSpellShield = u.hasSpellShield || Keyword.SPELLSHIELD in absorbedKws,
+                                hasDeathless = u.hasDeathless || Keyword.DEATHLESS in absorbedKws
                             )
                         } else u
                     })
                     s = removeUnit(s, liveTarget.instanceId, isEnemy = false, logs = logs)
-                    logs.add("Corrupted Star Fragment hấp thụ ${liveTarget.template.name}!")
+                    logs.add("Mảnh Sao Biến Đổi hấp thụ ${liveTarget.template.name} (+${liveTarget.effectivePower}|+${liveTarget.health})!")
                 }
             }
         }

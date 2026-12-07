@@ -294,6 +294,7 @@ internal object RoundEngine {
         }
 
         state = applyRoundStartHooks(state, isGameStart = true, rng = activeRng)
+        state = refreshStarGemBoardAura(state)
         return syncChampionSpellsInHand(state)
     }
 
@@ -714,10 +715,18 @@ internal object RoundEngine {
             }
         }
 
-        if (s.playerBoard.any { u -> u.template.isChampion } &&
-            s.equippedRelics.any { it.refillSpellManaRoundStart }
-        ) {
+        val equippedChampCardIdForRound = CardCatalog.findChampionOrNull(s.championId)?.cardId
+        val hasEquippedChampOnBoard = if (equippedChampCardIdForRound != null) {
+            s.playerBoard.any { it.template.id == equippedChampCardIdForRound && !it.isSilenced }
+        } else {
+            s.playerBoard.any { it.template.isChampion && !it.isSilenced }
+        }
+        if (hasEquippedChampOnBoard && s.equippedRelics.any { it.refillSpellManaRoundStart }) {
+            val prevSpellMana = s.playerSpellMana
             s = s.copy(playerSpellMana = 3)
+            if (prevSpellMana < 3) {
+                logs.add("Quyền Trượng Thiên Thần hồi đầy năng lượng bài phép!")
+            }
         }
 
         if (!isGameStart && s.equippedRelics.any { it.id == "R0014" } && s.playerHand.size < 10) {
@@ -784,6 +793,27 @@ internal object RoundEngine {
                 }
                 if (createdCount > 0) {
                     logs.add("Kế Đối Phó Của Đại Tướng tạo $createdCount bản sao Phù Du của ${champTmpl.name} trên tay!")
+                }
+            }
+        }
+        val arcaneCometCount = s.equippedRelics.count { it.id == "R0004" }
+        if (!isGameStart && arcaneCometCount > 0 && hasEquippedChampOnBoard) {
+            CardCatalog.findCardOrNull("card_falling_comet")?.let { cometTmpl ->
+                var createdCount = 0
+                repeat(arcaneCometCount) {
+                    if (s.playerHand.size < 10) {
+                        s = s.copy(
+                            playerHand = s.playerHand + createHandInstance(
+                                template = cometTmpl,
+                                isFleeting = true,
+                                isCreated = true
+                            )
+                        )
+                        createdCount++
+                    }
+                }
+                if (createdCount > 0) {
+                    logs.add("Thiên Thạch Bí Ẩn tạo $createdCount lá ${cometTmpl.name} Phù Du trên tay!")
                 }
             }
         }
@@ -1234,6 +1264,32 @@ internal object RoundEngine {
         } else {
             state.copy(playerBoard = nextPlayer, enemyBoard = nextEnemy)
         }
+    }
+
+    fun refreshStarGemBoardAura(state: CombatState): CombatState {
+        val targetStacks = state.activeStarGemStacks()
+        if (state.playerBoard.none { it.template.isChampion || it.starGemAuraStacks != 0 }) return state
+        var changed = false
+        val nextBoard = state.playerBoard.map { u ->
+            val desired = if (u.template.isChampion) targetStacks else 0
+            val delta = desired - u.starGemAuraStacks
+            if (delta == 0) {
+                u
+            } else {
+                changed = true
+                val nextMaxHp = maxOf(1, u.maxHealth + delta)
+                val nextHp = if (delta > 0) u.health + delta else minOf(nextMaxHp, u.health)
+                applyPluckyPoroEmpowerment(
+                    u.copy(
+                        power = maxOf(0, u.power + delta),
+                        health = maxOf(1, nextHp),
+                        maxHealth = nextMaxHp,
+                        starGemAuraStacks = desired
+                    )
+                )
+            }
+        }
+        return if (changed) state.copy(playerBoard = nextBoard) else state
     }
 
     fun drawSpecificUnitFromDeck(

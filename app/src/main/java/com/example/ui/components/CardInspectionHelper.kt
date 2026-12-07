@@ -252,11 +252,11 @@ object CardInspectionHelper {
                     dynamicCostDelta += d
                     modifiers.add(InspectModifierRow("Giảm tiêu hao Tướng", formatCostDelta(d), InspectModifierTone.DISCOUNT))
                 }
-                val starGemCount = combat.equippedRelics.count { it.id == "R0043" }
+                val starGemCount = combat.activeStarGemStacks()
                 if (starGemCount > 0) {
                     val d = -2 * starGemCount
                     dynamicCostDelta += d
-                    modifiers.add(InspectModifierRow("Star Gem", formatCostDelta(d), InspectModifierTone.DISCOUNT))
+                    modifiers.add(InspectModifierRow("Ngọc Tinh Tú", formatCostDelta(d), InspectModifierTone.DISCOUNT))
                 }
                 val discipleCount = combat.equippedRelics.count { it.id == "R0060" }
                 val allyUnitsOnBoard = combat.playerBoard.count { it.template.type != CardType.LANDMARK }

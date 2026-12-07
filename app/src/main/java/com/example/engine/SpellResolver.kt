@@ -199,6 +199,9 @@ internal object SpellResolver {
         var nextPriority = PriorityHolder.PLAYER
         var nextPhase = s.phase
         var nextLastCaster = s.lastStackCaster
+        val wasChampionAlreadyLeveledBeforePlay = card.template.isChampion &&
+            s.leveledUpPlayerChampionIds.contains(card.template.id)
+        var playedChampionUnitId: String? = null
 
         when (card.template.type) {
             CardType.UNIT, CardType.CHAMPION, CardType.LANDMARK -> {
@@ -278,6 +281,7 @@ internal object SpellResolver {
                     playedCostOverride = cost
                 )
                 s = summonedState
+                playedChampionUnitId = playedUnitId
                 if (playedUnitId != null && husksToAbsorb.isNotEmpty()) {
                     val totalHpGain = absorbedHuskBaseHp + absorbedHuskSpirit
                     val kwNames = absorbedHuskKeywords.joinToString(", ") { it.displayName }
@@ -464,12 +468,18 @@ internal object SpellResolver {
                         }.filter { it.template.type == CardType.LANDMARK || it.health > 0 })
                         logs.add("Utmost Despair yểm U Ám lên quân địch!")
                     }
-                    if (s.equippedRelics.any { it.id == "R0038" }) {
-                        val champOnBoard = s.playerBoard.lastOrNull { it.template.id == card.template.id }
-                        if (champOnBoard != null && champOnBoard.strikePower > 0) {
-                            s = CombatResolutionEngine.dealDamageToEnemyNexus(s, champOnBoard.strikePower, logs)
-                            s = CombatResolutionEngine.onUnitStrike(s, champOnBoard.instanceId, isPlayerStriker = true, hitNexus = true, logs = logs)
-                            logs.add("The Curator's Gatebreaker: ${champOnBoard.template.name} đánh Nhà Chính địch gây ${champOnBoard.strikePower} sát thương!")
+                    val gatebreakerCount = s.equippedRelics.count { it.id == "R0038" }
+                    if (gatebreakerCount > 0) {
+                        repeat(gatebreakerCount) {
+                            val champOnBoard = (playedUnitId?.let { id ->
+                                s.playerBoard.find { it.instanceId == id && !it.isSilenced }
+                            }) ?: s.playerBoard.lastOrNull { it.template.id == card.template.id && !it.isSilenced }
+                            if (champOnBoard != null && champOnBoard.strikePower > 0) {
+                                val dmg = champOnBoard.strikePower
+                                s = CombatResolutionEngine.dealDamageToEnemyNexus(s, dmg, logs)
+                                s = CombatResolutionEngine.onUnitStrike(s, champOnBoard.instanceId, isPlayerStriker = true, hitNexus = true, logs = logs)
+                                logs.add("Nhà Thông Thái Phá Thành: ${champOnBoard.template.name} ra đòn lên Nhà Chính địch gây $dmg sát thương!")
+                            }
                         }
                     }
                     val dinnerInvitationCount = s.equippedRelics.count { it.id == "R0190" }
@@ -496,6 +506,23 @@ internal object SpellResolver {
                                 logs.add("Dinner Invitation: Tạo 1 lá Huyết Thuật trên tay!")
                             }
                         }
+                    }
+                    val riptideCount = s.equippedRelics.count { it.id == "R0067" }
+                    if (riptideCount > 0 && s.playerPlunderActive && cost > 0) {
+                        val cannonTmpl = CardCatalog.getCard("skill_cannon_barrage")
+                        val totalBarrages = cost * riptideCount
+                        repeat(totalBarrages) {
+                            val liveOppUnits = s.enemyBoard.filter { it.template.type != CardType.LANDMARK }
+                            val chosenTargetId = liveOppUnits.randomOrNull(activeRng)?.instanceId ?: "ENEMY_NEXUS"
+                            s = queueSkillToStack(
+                                state = s,
+                                skillCard = cannonTmpl,
+                                sourceIsPlayer = true,
+                                targetUnitId = chosenTargetId,
+                                logs = logs
+                            )
+                        }
+                        logs.add("Năng Lượng Thủy Triều (Cưỡng Đoạt): Sử dụng $totalBarrages lần Mưa Đại Bác!")
                     }
                 }
                 val playAoeOtherDmg = card.attachedItems.sumOf { it.onPlayDamageAllOtherUnits }
@@ -1067,7 +1094,15 @@ internal object SpellResolver {
                     card
                 }
                 val shareTargetId = PowerResolver.resolveSingleTargetSpellShareId(s, shareCard, effectiveTargetUnitId)
-                val spellCastCount = if (payWithHealth) 2 else 1
+                val mainChampCardId = "card_${s.championId.removePrefix("champ_")}"
+                val chemtechCopies = if (card.template.type == CardType.SPELL && s.playerMaxMana >= 6) {
+                    s.equippedRelics.count { it.id == "R0066" } *
+                        s.playerBoard.count { it.template.id == mainChampCardId && !it.isSilenced }
+                } else 0
+                if (chemtechCopies > 0) {
+                    logs.add("Máy Sao Chép Hóa Kỹ sao chép ${effectiveTemplate.name} ($chemtechCopies lần)!")
+                }
+                val spellCastCount = 1 + (if (payWithHealth) 1 else 0) + chemtechCopies
 
                 if (resolvedSpeed == SpellSpeed.BURST || resolvedSpeed == SpellSpeed.FOCUS) {
                     repeat(spellCastCount) {
@@ -1178,6 +1213,32 @@ internal object SpellResolver {
 
         val castDuringBlock = isSpellLike && s.phase == CombatPhase.COMBAT_DECLARE_BLOCK_PHASE
         s = ChampionLevelUpEngine.checkChampionLevelUps(s, logs)
+        if (card.template.isChampion &&
+            !wasChampionAlreadyLeveledBeforePlay &&
+            (s.leveledUpPlayerChampionIds.contains(card.template.id) ||
+                (playedChampionUnitId != null && s.playerBoard.any { it.instanceId == playedChampionUnitId && it.isLeveledUp }))
+        ) {
+            val riptideCount = s.equippedRelics.count { it.id == "R0067" }
+            if (riptideCount > 0 && s.playerPlunderActive && cost > 0) {
+                val cannonTmpl = CardCatalog.getCard("skill_cannon_barrage")
+                val extraBarrages = cost * riptideCount
+                repeat(extraBarrages) {
+                    val liveOppUnits = s.enemyBoard.filter { it.template.type != CardType.LANDMARK }
+                    val chosenTargetId = liveOppUnits.randomOrNull(activeRng)?.instanceId ?: "ENEMY_NEXUS"
+                    s = queueSkillToStack(
+                        state = s,
+                        skillCard = cannonTmpl,
+                        sourceIsPlayer = true,
+                        targetUnitId = chosenTargetId,
+                        logs = logs
+                    )
+                }
+                logs.add("Năng Lượng Thủy Triều (${card.template.name} thăng cấp): Kích hoạt thêm $extraBarrages lần Mưa Đại Bác!")
+                nextPhase = s.phase
+                nextPriority = s.priorityHolder
+                nextLastCaster = s.lastStackCaster
+            }
+        }
         s = RoundEngine.syncChampionSpellsInHand(s)
         s = s.copy(
             phase = nextPhase,
